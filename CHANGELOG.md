@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Describe Nano Banana 2.1 by how it compares with the default model
+
+  Its tooltip in the model menu said it leaves alone the parts you did not ask it to change and
+  follows instructions less well than Gemini 3 Pro. It now says "Faster than GPT Image 2.5
+  Sunburst, but costs more.", the two measured differences from the model the menu recommends.
+
 - Offer Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) in place of Gemini 3.1 Flash
 
   Before this change, the model menu offered Gemini 3.1 Flash at about $0.07 an image. It now

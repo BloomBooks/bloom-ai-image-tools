@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Drop "leaves alone the parts you did not ask it to change" from Gemini 3 Pro's tooltip
+
+  Every model the menu offers does that, so saying it of one model suggested the others do not.
+  The tooltip now reads "Follows your instructions better than the others here, but costs more."
+  Its localization ID is unchanged.
+
 - Describe Nano Banana 2.1 by how it compares with the default model
 
   Its tooltip in the model menu said it leaves alone the parts you did not ask it to change and

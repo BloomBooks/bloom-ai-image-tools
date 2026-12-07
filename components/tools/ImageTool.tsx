@@ -84,10 +84,9 @@ import {
   toolTitle,
 } from "./toolStrings";
 
-// Must match the catalog id in data/models-registry.json5 (the stable,
-// non-preview key now that OpenRouter has retired the "-preview" key). Keep in
-// sync if the registry id changes.
-const GEMINI_3_1_FLASH_MODEL_ID = "google/gemini-3.1-flash-image";
+// Must match the catalog id in data/models-registry.json5. Keep in sync if the
+// registry id changes.
+const NANO_BANANA_2_1_MODEL_ID = "google/gemini-nano-banana-2.1";
 
 const LOCALIZE_TOOL_ORDER = [
   "extract_cast_of_characters",
@@ -117,7 +116,7 @@ const getOrderedSizeOptions = (
   selectedModelId: string | undefined,
 ) => {
   const resolvedOptions = getSizeTokenOptionsForModel(options, selectedModelId);
-  if (selectedModelId !== GEMINI_3_1_FLASH_MODEL_ID) {
+  if (selectedModelId !== NANO_BANANA_2_1_MODEL_ID) {
     return resolvedOptions;
   }
 

@@ -68,6 +68,12 @@ export interface ModelInfo {
    * is retired — no code change needed.
    */
   fallbackId?: string;
+  /**
+   * Keys of models that this entry took the place of in the catalog. A tool
+   * whose saved model is one of these runs on this entry, so a user who picked
+   * the old model moves to its successor instead of to the catalog default.
+   */
+  replaces?: string[];
   name: string;
   description: string;
   /**
@@ -95,6 +101,13 @@ export interface ModelInfo {
    * and for models priced by tokens, which carry `tokenPricing` instead.
    */
   pricePerImageUsd?: number;
+  /**
+   * Per-image price in USD for each size tier, for a model whose price
+   * depends on the size it draws. A run's estimate takes the price for the tier
+   * it will ask for, and falls back to `pricePerImageUsd` for a tier not
+   * listed here.
+   */
+  pricePerImageUsdBySize?: Partial<Record<ImageSizeTier, number>>;
   /**
    * Per-token rates for a model whose price depends on the pixels it is shown
    * and the pixels it draws (the GPT Image 2.5 keys). With this present the UI

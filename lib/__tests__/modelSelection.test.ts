@@ -22,7 +22,7 @@ import {
 import type { ToolDefinition } from "../../types";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
 
-const GEMINI_FLASH = "google/gemini-3.1-flash-image";
+const NANO_BANANA_2_1 = "google/gemini-nano-banana-2.1";
 const GEMINI_PRO = "google/gemini-3-pro-image";
 const SUNBURST = "openai/gpt-image-2.5-sunburst";
 
@@ -39,7 +39,7 @@ describe("per-tool model resolution", () => {
     const tool = getTool("generate_image");
     const optionIds = getToolModelOptions(tool).map((m) => m.id);
 
-    expect(optionIds).toContain(GEMINI_FLASH);
+    expect(optionIds).toContain(NANO_BANANA_2_1);
     expect(optionIds).toContain(SUNBURST);
     expect(getRecommendedModelIds(tool)).toEqual([DEFAULT_MODEL?.id]);
     expect(resolveToolModelId(tool, {})).toBe(DEFAULT_MODEL?.id);
@@ -64,9 +64,24 @@ describe("per-tool model resolution", () => {
     expect(resolveToolModelId(tool, { generate_image: "made/up-model" })).toBe(DEFAULT_MODEL?.id);
   });
 
+  it("moves a choice saved on a replaced model to the model that replaced it", () => {
+    const tool = getTool("generate_image");
+    expect(getModelInfoById("google/gemini-3.1-flash-image")).toBeNull();
+    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
+      NANO_BANANA_2_1,
+    );
+  });
+
+  it("does not move a replaced model's choice onto a model the tool does not offer", () => {
+    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [SUNBURST, GEMINI_PRO] };
+    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
+      SUNBURST,
+    );
+  });
+
   it("treats a single-option tool as not editable", () => {
-    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [GEMINI_FLASH] };
-    expect(getToolModelOptions(tool).map((m) => m.id)).toEqual([GEMINI_FLASH]);
+    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [NANO_BANANA_2_1] };
+    expect(getToolModelOptions(tool).map((m) => m.id)).toEqual([NANO_BANANA_2_1]);
   });
 });
 
@@ -75,7 +90,7 @@ describe("per-tool reasoning resolution", () => {
     const tool = getTool("break_comic_into_images");
     // Gemini Flash rather than the catalog default: an override can only be
     // shown to win on a model that takes reasoning at all.
-    const flash = getModelInfoById(GEMINI_FLASH);
+    const flash = getModelInfoById(NANO_BANANA_2_1);
     expect(resolveToolReasoningLevel(tool, flash, { break_comic_into_images: "high" })).toBe(
       "high",
     );
@@ -86,7 +101,7 @@ describe("per-tool reasoning resolution", () => {
     // Gemini Flash starts at "high", but break-comic caps reasoning at
     // "default". Name the model rather than using DEFAULT_MODEL: the cap can
     // only be shown to win over a model that declares an initial level.
-    const flash = getModelInfoById(GEMINI_FLASH);
+    const flash = getModelInfoById(NANO_BANANA_2_1);
     expect(flash?.initialReasoningLevel).toBe("high");
     expect(resolveToolReasoningLevel(tool, flash, {})).toBe("default");
   });
@@ -95,7 +110,7 @@ describe("per-tool reasoning resolution", () => {
     const tool = getTool("generate_image");
     // Gemini Flash rather than the catalog default, because this checks the
     // initialReasoningLevel step of the chain and only some models declare one.
-    const flash = getModelInfoById(GEMINI_FLASH);
+    const flash = getModelInfoById(NANO_BANANA_2_1);
     expect(flash?.initialReasoningLevel).toBe("high");
     expect(resolveToolReasoningLevel(tool, flash, {})).toBe("high");
   });
@@ -135,7 +150,7 @@ describe("model pricing declarations", () => {
       }
     }
     expect(getModelInfoById(SUNBURST)?.tokenPricing).toBeDefined();
-    expect(getModelInfoById(GEMINI_FLASH)?.pricePerImageUsd).toBe(0.07);
+    expect(getModelInfoById(NANO_BANANA_2_1)?.pricePerImageUsd).toBe(0.035);
     expect(getModelInfoById(GEMINI_PRO)?.pricePerImageUsd).toBe(0.14);
   });
 });
@@ -159,7 +174,7 @@ describe("measured stats lookup", () => {
 
 describe("OpenRouter endpoint routing", () => {
   it("routes chat-style image models to chat/completions", () => {
-    expect(getOpenRouterEndpointForModel(GEMINI_FLASH)).toBe("chat/completions");
+    expect(getOpenRouterEndpointForModel(NANO_BANANA_2_1)).toBe("chat/completions");
     expect(getOpenRouterEndpointForModel(GEMINI_PRO)).toBe("chat/completions");
   });
 
@@ -180,7 +195,7 @@ describe("reasoning levels per model", () => {
     // "high"); measured 2026-09-12, "low", "medium" and "high" all bought the
     // same ~480 reasoning tokens and "none" bought what omitting the parameter
     // buys. So the picker offers the two positions that differ.
-    expect(getReasoningLevelsForModel(GEMINI_FLASH)).toEqual(["default", "high"]);
+    expect(getReasoningLevelsForModel(NANO_BANANA_2_1)).toEqual(["default", "high"]);
     // Google documents "low" and "high" for Gemini 3 Pro; "medium" is accepted
     // but coerced, so it is not offered.
     expect(getReasoningLevelsForModel(GEMINI_PRO)).toEqual(["default", "low", "high"]);
@@ -196,14 +211,14 @@ describe("reasoning levels per model", () => {
       "xhigh",
       "max",
     ]);
-    expect(getQualityLevelsForModel(GEMINI_FLASH)).toEqual([]);
+    expect(getQualityLevelsForModel(NANO_BANANA_2_1)).toEqual([]);
     expect(resolveToolQuality(tool, getModelInfoById(SUNBURST)!, {})).toBe("auto");
     expect(resolveToolQuality(tool, getModelInfoById(SUNBURST)!, { generate_image: "low" })).toBe(
       "low",
     );
     // A quality remembered under GPT Image 2.5 is not sent to a Gemini key.
     expect(
-      resolveToolQuality(tool, getModelInfoById(GEMINI_FLASH)!, { generate_image: "low" }),
+      resolveToolQuality(tool, getModelInfoById(NANO_BANANA_2_1)!, { generate_image: "low" }),
     ).toBeNull();
   });
 
@@ -215,7 +230,7 @@ describe("reasoning levels per model", () => {
       { token: "4k", label: "4k", pixels: "2880x2880" },
     ]);
     // A tier-token model shows the tokens as they are, up to its ceiling.
-    expect(getSizeOptionsForModel(["1k", "2k", "4k"], GEMINI_FLASH, "1:1")).toEqual([
+    expect(getSizeOptionsForModel(["1k", "2k", "4k"], GEMINI_PRO, "1:1")).toEqual([
       { token: "1k", label: "1k" },
       { token: "2k", label: "2k" },
     ]);
@@ -233,7 +248,7 @@ describe("reasoning levels per model", () => {
       width: 3840,
       height: 2160,
     });
-    expect(snapPixelsForModel(GEMINI_FLASH, { width: 4096, height: 2731 })).toEqual({
+    expect(snapPixelsForModel(NANO_BANANA_2_1, { width: 4096, height: 2731 })).toEqual({
       width: 4096,
       height: 2731,
     });
@@ -242,7 +257,7 @@ describe("reasoning levels per model", () => {
 
   it("caps input images at what the model's endpoint takes", () => {
     // From OpenRouter's GET /api/v1/images/models input_references ranges.
-    expect(getMaxInputImagesForModel(GEMINI_FLASH)).toBe(14);
+    expect(getMaxInputImagesForModel(NANO_BANANA_2_1)).toBe(14);
     expect(getMaxInputImagesForModel(GEMINI_PRO)).toBe(14);
     expect(getMaxInputImagesForModel(SUNBURST)).toBe(16);
     // An id the catalog does not know gets no cap, and so no check.

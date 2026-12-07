@@ -24,6 +24,7 @@ import type {
 import {
   getMeasuredStats,
   getModelInfoById,
+  getPricePerImageUsd,
   getQualityLevelsForModel,
   getReasoningLevelsForModel,
   getRecommendedModelIds,
@@ -292,7 +293,7 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
                     estimateRunCostUsd?.(model.id) ?? null,
                     stats,
                     model.pricing,
-                    model.pricePerImageUsd,
+                    getPricePerImageUsd(model, sizeToken) ?? undefined,
                   )}
                 />
               </Tooltip>

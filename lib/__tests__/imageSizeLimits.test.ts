@@ -17,11 +17,12 @@ import {
 } from "../modelsCatalog";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
 
-// The ceilings measured against OpenRouter on 2026-09-01. A model key resolves
+// The ceilings measured against OpenRouter on 2026-09-01 (Gemini 3 Pro) and
+// 2026-12-07 (Nano Banana 2.1). A model key resolves
 // to a dated snapshot, and the ceiling belongs to that snapshot, so these change
 // when OpenRouter republishes a key.
 const GEMINI_3_PRO = "google/gemini-3-pro-image";
-const GEMINI_FLASH = "google/gemini-3.1-flash-image";
+const NANO_BANANA_2_1 = "google/gemini-nano-banana-2.1";
 
 const TOOL_SIZE_OPTIONS = ["1k", "2k", "4k"];
 
@@ -60,9 +61,9 @@ describe("clampImageSizeTier", () => {
 });
 
 describe("the catalog records a ceiling for every image_config model", () => {
-  it("caps the stable Gemini keys at 2K", () => {
+  it("caps Gemini 3 Pro at 2K and lets Nano Banana 2.1 go to 4K", () => {
     expect(getMaxImageSizeForModel(GEMINI_3_PRO)).toBe("2K");
-    expect(getMaxImageSizeForModel(GEMINI_FLASH)).toBe("2K");
+    expect(getMaxImageSizeForModel(NANO_BANANA_2_1)).toBe("4K");
   });
 
   it("gives every google/* entry a valid ceiling", () => {
@@ -81,12 +82,12 @@ describe("the catalog records a ceiling for every image_config model", () => {
 describe("resolveImageSizeTierForModel", () => {
   it("reduces a 4K request on a stable Gemini key to 2K", () => {
     expect(resolveImageSizeTierForModel(GEMINI_3_PRO, "4K")).toBe("2K");
-    expect(resolveImageSizeTierForModel(GEMINI_FLASH, "4K")).toBe("2K");
   });
 
   it("passes a request the model accepts through unchanged", () => {
-    expect(resolveImageSizeTierForModel(GEMINI_FLASH, "2K")).toBe("2K");
-    expect(resolveImageSizeTierForModel(GEMINI_FLASH, "1K")).toBe("1K");
+    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "4K")).toBe("4K");
+    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "2K")).toBe("2K");
+    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "1K")).toBe("1K");
   });
 
   it("sends an unknown model id exactly what was asked for", () => {
@@ -95,10 +96,16 @@ describe("resolveImageSizeTierForModel", () => {
 });
 
 describe("getSizeTokenOptionsForModel", () => {
-  it("drops 4k for the stable Gemini keys", () => {
+  it("drops 4k for a model capped at 2K", () => {
     // Sanity check: 4k is on offer before the model narrows the list.
     expect(TOOL_SIZE_OPTIONS).toContain("4k");
-    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, GEMINI_FLASH)).toEqual(["1k", "2k"]);
+    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, GEMINI_3_PRO)).toEqual(["1k", "2k"]);
+  });
+
+  it("keeps 4k for a model whose ceiling is 4K", () => {
+    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, NANO_BANANA_2_1)).toEqual(
+      TOOL_SIZE_OPTIONS,
+    );
   });
 
   it("keeps every option for a model with no recorded ceiling", () => {
@@ -108,7 +115,7 @@ describe("getSizeTokenOptionsForModel", () => {
   });
 
   it("keeps one option when every declared size is above the ceiling", () => {
-    expect(getSizeTokenOptionsForModel(["4k"], GEMINI_FLASH)).toEqual(["4k"]);
+    expect(getSizeTokenOptionsForModel(["4k"], GEMINI_3_PRO)).toEqual(["4k"]);
   });
 });
 
@@ -202,9 +209,13 @@ describe("snapToOpenAiImageSize", () => {
 
 describe("resolveImageSizeRequest", () => {
   it("gives a Gemini key its tier token, capped by the model ceiling", () => {
-    expect(resolveImageSizeRequest("google/gemini-3.1-flash-image", "4K")).toEqual({
+    expect(resolveImageSizeRequest("google/gemini-3-pro-image", "4K")).toEqual({
       parameter: "image_config.image_size",
       value: "2K",
+    });
+    expect(resolveImageSizeRequest("google/gemini-nano-banana-2.1", "4K")).toEqual({
+      parameter: "image_config.image_size",
+      value: "4K",
     });
     expect(resolveImageSizeRequest("google/gemini-3-pro-image", "2K")).toEqual({
       parameter: "image_config.image_size",

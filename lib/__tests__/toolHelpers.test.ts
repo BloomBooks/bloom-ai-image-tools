@@ -94,16 +94,16 @@ describe("which runs would spend money", () => {
     expect(
       toolRunCallsOpenRouter(
         getTool("apply_localized_characters"),
-        "google/gemini-3.1-flash-image",
+        "google/gemini-nano-banana-2.1",
       ),
     ).toBe(true);
   });
 
   it("does not count the browser-only tools or the local dummy model", () => {
     expect(
-      toolRunCallsOpenRouter(getTool("remove_background"), "google/gemini-3.1-flash-image"),
+      toolRunCallsOpenRouter(getTool("remove_background"), "google/gemini-nano-banana-2.1"),
     ).toBe(false);
-    expect(toolRunCallsOpenRouter(getTool("pdf_to_images"), "google/gemini-3.1-flash-image")).toBe(
+    expect(toolRunCallsOpenRouter(getTool("pdf_to_images"), "google/gemini-nano-banana-2.1")).toBe(
       false,
     );
     expect(

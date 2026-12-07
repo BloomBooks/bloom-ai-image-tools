@@ -11,7 +11,7 @@
 //   ANIMATION_DESC   animation description (same text a user would type)
 //   OUT_DIR          output directory (default: tests/experiments/gif-out)
 //   RUN_NAME         subdirectory label for this run (default: timestamp)
-//   MODEL            default: google/gemini-3.1-flash-image (the app default)
+//   MODEL            default: google/gemini-nano-banana-2.1 (the app default)
 //   FRAME_COUNT      default: 8
 //   PROMPT_FILE      optional: read the full prompt from a file instead of
 //                    building it from lib/gifAnimationPrompt.ts (for trying
@@ -43,7 +43,7 @@ const RESLICE = process.env.RESLICE === "1" || Boolean(SHEET);
 const KEY = process.env.OPENROUTER_KEY;
 const INPUT = process.env.INPUT_IMAGE && path.resolve(process.env.INPUT_IMAGE);
 const DESC = process.env.ANIMATION_DESC || "";
-const MODEL = process.env.MODEL || "google/gemini-3.1-flash-image";
+const MODEL = process.env.MODEL || "google/gemini-nano-banana-2.1";
 const FRAME_COUNT = Number(process.env.FRAME_COUNT || 12);
 const OUT_ROOT = path.resolve(process.env.OUT_DIR || path.join(here, "gif-out"));
 const RUN_NAME =

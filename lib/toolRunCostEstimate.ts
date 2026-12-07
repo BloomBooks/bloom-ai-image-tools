@@ -8,7 +8,7 @@ import { MAX_REFERENCE_IMAGE_EDGE } from "./imageProcessing";
 import { planImageRequest, predictOutputPixels } from "./imageRequestPlan";
 import type { PixelSize } from "./imageSizes";
 import { canUseLocalDummyModelWithoutApiKey } from "./localModels";
-import { getTokenPricingForModel } from "./modelsCatalog";
+import { getPricePerImageUsd, getTokenPricingForModel } from "./modelsCatalog";
 import { toolRequiresEditImage } from "./toolHelpers";
 import { type UpscaleHostTarget } from "./upscale";
 
@@ -73,11 +73,6 @@ export const estimateToolRunCostUsd = (input: ToolRunCostInput): ToolRunCostEsti
   if (!modelId || canUseLocalDummyModelWithoutApiKey(modelId)) return null;
 
   const tokenPricing = getTokenPricingForModel(modelId);
-  if (!tokenPricing) {
-    const price = toolModel?.pricePerImageUsd;
-    return typeof price === "number" && price > 0 ? { kind: "fixed", usd: price } : null;
-  }
-
   const requiresEditImage = toolRequiresEditImage(tool);
   const targetImageResolution = requiresEditImage ? (target?.resolution ?? null) : null;
   const planInput = {
@@ -90,6 +85,12 @@ export const estimateToolRunCostUsd = (input: ToolRunCostInput): ToolRunCostEsti
     autoSizeResolution: tool.autoSizeFromInput ? targetImageResolution : null,
   };
   const plan = planImageRequest(planInput);
+
+  if (!tokenPricing) {
+    const price = getPricePerImageUsd(toolModel, plan.requestedSize);
+    return price != null ? { kind: "fixed", usd: price } : null;
+  }
+
   const outputPixels = predictOutputPixels(plan, planInput) ?? DEFAULT_UNKNOWN_INPUT_RESOLUTION;
 
   const inputImages: PixelSize[] = [

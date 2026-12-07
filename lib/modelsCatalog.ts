@@ -276,6 +276,22 @@ export const resolveImageSizeTierForModel = (
 ): ImageSizeTier => clampImageSizeTier(requested, getMaxImageSizeForModel(modelId));
 
 /**
+ * The fixed price of one image from this model at a size token ("1k", "4k"),
+ * after the model's ceiling: its price for that tier when the catalog lists
+ * one, else its single per-image price. Null for a model priced by tokens or
+ * not at all.
+ */
+export const getPricePerImageUsd = (
+  model: ModelInfo | null | undefined,
+  sizeToken: string | null | undefined,
+): number | null => {
+  if (!model) return null;
+  const tier = clampImageSizeTier(sizeTokenToImageSizeTier(sizeToken), model.maxImageSize);
+  const price = model.pricePerImageUsdBySize?.[tier] ?? model.pricePerImageUsd;
+  return typeof price === "number" && price > 0 ? price : null;
+};
+
+/**
  * The size tokens worth offering for a model: the tool's own options minus the
  * ones above the model's ceiling. Keeps a user from picking a size that can
  * only come back as an error.
@@ -382,7 +398,10 @@ export const resolveToolModelId = (
   modelByTool?: Record<string, string>,
 ): string => {
   const optionIds = getToolModelOptions(tool).map((model) => model.id);
-  const persisted = modelByTool?.[tool.id];
+  const saved = modelByTool?.[tool.id]?.trim();
+  const persisted = saved
+    ? (MODEL_CATALOG.find((model) => model.replaces?.includes(saved))?.id ?? saved)
+    : undefined;
   if (persisted && optionIds.includes(persisted)) {
     return persisted;
   }

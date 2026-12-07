@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Offer Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) in place of Gemini 3.1 Flash
+
+  Before this change, the model menu offered Gemini 3.1 Flash at about $0.07 an image. It now
+  offers Nano Banana 2.1, Google's successor to that model, at about $0.035 an image, and it
+  offers 4K, which Gemini 3.1 Flash rejected. Its price line in the model menu follows the size
+  picked: about $0.035 at 1K, $0.051 at 2K and $0.11 at 4K. A tool
+  that someone had set to Gemini 3.1 Flash now runs on Nano Banana 2.1 instead of falling back
+  to the default model. The model's description has a new localization ID,
+  `AiImageEditor.Model.google-gemini-nano-banana-2-1.Description`.
+
 - Spell "palette" correctly in the Generate Palette tool's title and description
 
 - Stop sending `AI Image Editor Commit Failed`

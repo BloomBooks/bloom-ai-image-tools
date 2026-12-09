@@ -11,18 +11,14 @@ import { test, expect } from "@playwright/test";
 test("Extract Cast splits the same sheet into the same pieces three times in one page", async ({
   page,
 }) => {
-  // The first split downloads rembg's model (about 44 MB) unless the browser
-  // has it cached.
+  // Each test starts with an empty browser cache, so the first split downloads
+  // rembg's model (about 44 MB).
   test.setTimeout(180_000);
   await page.goto("/");
 
   const runs = await page.evaluate(async () => {
-    // The dev server serves the module at this path; the type comes from the
-    // same file as seen from this spec.
-    const modulePath = "/lib/toolDerivedResults.ts";
-    const { extractDerivedImageItems } = (await import(
-      /* @vite-ignore */ modulePath
-    )) as typeof import("../lib/toolDerivedResults");
+    // Vite dev server serves the TS source directly.
+    const { extractDerivedImageItems } = await import("../lib/toolDerivedResults.ts");
 
     const canvas = document.createElement("canvas");
     canvas.width = 1024;

@@ -4,7 +4,7 @@ import { MODEL_CATALOG } from "./modelsCatalog";
 /**
  * The user-visible text the model registry carries: the small badge beside a model's name.
  *
- * A model's own name ("Gemini 3.1 Flash") is a product name and stays in English. Its price
+ * A model's own name ("Nano Banana 3") is a product name and stays in English. Its price
  * line is not here either: `pricePerImageUsd` is a number, and the sentence around it is one
  * string with the amount as a parameter (`AiImageEditor.Model.AboutPerImage`), so no
  * translator ever carries a price that will change.

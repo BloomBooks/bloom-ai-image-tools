@@ -158,6 +158,17 @@ export const estimateOutputImageTokens = (size: PixelSize): number => {
  */
 export const DETAILED_EDIT_OUTPUT_TOKENS = 1800;
 
+/**
+ * Output tokens to assume for an animated GIF from a model that makes one
+ * itself (ModelInfo.makesAnimatedGif), which bills for every frame. Measured
+ * 2026-12-09 on GPT Image 2.6 Sunburst with `quality: "auto"`, which the app
+ * sends unless the user picks another quality: two Make GIF runs from a
+ * 1024x1024 picture each returned a 512x512 GIF of 9 frames and billed 1,172
+ * output tokens ($0.045 in all). Sent no quality, the same model returned
+ * 928x928 GIFs for 2,600 to 5,600 output tokens.
+ */
+export const ANIMATED_GIF_OUTPUT_TOKENS = 1200;
+
 export interface ImageRunCostEstimate {
   inputImageTokens: number;
   promptTextTokens: number;

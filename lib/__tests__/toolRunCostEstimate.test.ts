@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ALL_TOOLS } from "../../components/tools/tools-registry";
 import type { ToolDefinition } from "../../types";
-import { DETAILED_EDIT_OUTPUT_TOKENS, estimateInputImageTokens } from "../imageCostEstimate";
+import {
+  ANIMATED_GIF_OUTPUT_TOKENS,
+  DETAILED_EDIT_OUTPUT_TOKENS,
+  estimateInputImageTokens,
+} from "../imageCostEstimate";
 import { MAX_REFERENCE_IMAGE_EDGE } from "../imageProcessing";
 import { LOCAL_DUMMY_MODEL } from "../localModels";
 import { getModelInfoById, getPricePerImageUsd } from "../modelsCatalog";
@@ -13,8 +17,9 @@ import {
 } from "../toolRunCostEstimate";
 
 const SUNBURST = getModelInfoById("openai/gpt-image-2.5-sunburst");
-const GEMINI_PRO = getModelInfoById("google/gemini-3-pro-image");
 const NANO_BANANA_2_1 = getModelInfoById("google/gemini-nano-banana-2.1");
+const NANO_BANANA_3 = getModelInfoById("google/gemini-nano-banana-3");
+const SUNBURST_2_6 = getModelInfoById("openai/gpt-image-2.6-sunburst");
 
 const getTool = (id: string): ToolDefinition => {
   // ALL_TOOLS, not TOOLS: pdf_to_images is switched off.
@@ -60,6 +65,13 @@ describe("estimateToolRunCostUsd", () => {
     }
   });
 
+  it("prices a GIF that the model makes itself by its frames", () => {
+    const reference = [{ width: 1024, height: 1024 }];
+    const gif = estimate("make_gif", { toolModel: SUNBURST_2_6, referenceResolutions: reference });
+    if (gif?.kind !== "token") throw new Error("expected a token estimate");
+    expect(gif.detail.outputTokens).toBe(ANIMATED_GIF_OUTPUT_TOKENS);
+  });
+
   it("has no price for a run that never reaches a paid model", () => {
     expect(estimate("remove_background")).toBeNull();
     expect(estimate("pdf_to_images")).toBeNull();
@@ -68,13 +80,13 @@ describe("estimateToolRunCostUsd", () => {
   });
 
   it("answers a fixed-price model's price whatever the images", () => {
-    const bare = estimate("generate_image", { toolModel: GEMINI_PRO });
+    const bare = estimate("generate_image", { toolModel: NANO_BANANA_3 });
     const loaded = estimate("remove_object", {
-      toolModel: GEMINI_PRO,
+      toolModel: NANO_BANANA_3,
       target: { resolution: { width: 4000, height: 3000 }, suggestedTarget: null },
       referenceResolutions: [{ width: 1024, height: 1024 }, null],
     });
-    expect(bare).toEqual({ kind: "fixed", usd: GEMINI_PRO?.pricePerImageUsd });
+    expect(bare).toEqual({ kind: "fixed", usd: NANO_BANANA_3?.pricePerImageUsd });
     expect(loaded).toEqual(bare);
   });
 
@@ -87,8 +99,10 @@ describe("estimateToolRunCostUsd", () => {
   });
 
   it("prices a fixed-price model at the size its ceiling allows", () => {
-    // Gemini 3 Pro stops at 2K, so a 4K request is sent, and priced, as 2K.
-    expect(getPricePerImageUsd(GEMINI_PRO, "4k")).toBe(GEMINI_PRO?.pricePerImageUsd);
+    // A model with one price for every size costs that price at any size.
+    const onePrice = NANO_BANANA_3 && { ...NANO_BANANA_3, pricePerImageUsdBySize: undefined };
+    expect(getPricePerImageUsd(onePrice, "4k")).toBe(NANO_BANANA_3?.pricePerImageUsd);
+    // A model that stops at 2K is sent, and priced, a 4K request as 2K.
     expect(
       getPricePerImageUsd(NANO_BANANA_2_1 && { ...NANO_BANANA_2_1, maxImageSize: "2K" }, "4k"),
     ).toBe(0.051);

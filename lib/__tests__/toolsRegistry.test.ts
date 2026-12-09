@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_TOOLS, resolveStoredToolId, TOOLS } from "../../components/tools/tools-registry";
+import { MODEL_MAKES_GIF_PARAM } from "../gifAnimationPrompt";
 import { toolSupportsBatch } from "../toolHelpers";
 
 describe("ethnicity tool prompt", () => {
@@ -366,5 +367,27 @@ describe("resolveStoredToolId", () => {
     const disabled = ALL_TOOLS.find((tool) => tool.disabled);
     expect(disabled).toBeDefined();
     expect(resolveStoredToolId(disabled!.id)).toBeNull();
+  });
+});
+
+describe("Make GIF prompt", () => {
+  const makeGif = ALL_TOOLS.find((tool) => tool.id === "make_gif")!;
+
+  it("asks a model that makes GIFs for the animation, with the action", () => {
+    const prompt = makeGif.promptTemplate({
+      [MODEL_MAKES_GIF_PARAM]: "true",
+      frameCount: "12",
+      animationDescription: "the owl blinks",
+    });
+    expect(prompt).toContain("animated GIF");
+    expect(prompt).toContain("the owl blinks");
+    expect(prompt).not.toContain("magenta");
+    expect(prompt).not.toContain("12");
+  });
+
+  it("asks any other model for a sheet of boxed frames", () => {
+    const prompt = makeGif.promptTemplate({ frameCount: "12" });
+    expect(prompt).toContain("sprite sheet of 12 sequential frames");
+    expect(prompt).toContain("magenta");
   });
 });

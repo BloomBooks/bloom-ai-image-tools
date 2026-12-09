@@ -2,11 +2,28 @@
 
 ## Unreleased
 
-- Drop "leaves alone the parts you did not ask it to change" from Gemini 3 Pro's tooltip
+- Offer Nano Banana 3 (`google/gemini-nano-banana-3`) in place of Gemini 3 Pro
 
-  Every model the menu offers does that, so saying it of one model suggested the others do not.
-  The tooltip now reads "Follows your instructions better than the others here, but costs more."
-  Its localization ID is unchanged.
+  Before this change, the model menu offered Gemini 3 Pro at about $0.14 an image. It now
+  offers Nano Banana 3 instead, at about $0.04 an image at 1K, $0.051 at 2K and $0.11 at 4K, and
+  Nano Banana 3 can make a background truly transparent. A tool that someone had set to Gemini 3
+  Pro now runs on Nano Banana 3. The model's description has a new localization ID,
+  `AiImageEditor.Model.google-gemini-nano-banana-3.Description`, and GPT Image 2.5 Sunburst's
+  description now says it is slower than Nano Banana 3.
+
+- An edit on Nano Banana 3 keeps its picture's shape
+
+  Nano Banana 3 has no 2:1 or 3:1 shape, so it used to get the nearest one it has, such as
+  16:9, and it then redrew the picture to fill that shape, moving everything in it. The editor
+  now sends no shape for an edit whose shape follows its picture, and Nano Banana 3 keeps the
+  picture's own.
+
+- Make GIF offers Nano Banana 3 and GPT Image 2.6 Sunburst
+
+  Nano Banana 3 is the default. It draws a sheet of 12 frames, which the editor cuts apart
+  into the GIF, as before. GPT Image 2.6 Sunburst is new; it makes the GIF itself, with 9
+  frames at 512x512, so the Frames setting does not change it. Make GIF no longer offers
+  other models.
 
 - Describe Nano Banana 2.1 by how it compares with the default model
 

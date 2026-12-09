@@ -77,9 +77,9 @@ export const getOpenRouterEndpointForModel = (
  * shows no reasoning control.
  *
  * Each catalog entry lists its own levels, because they differ per model rather
- * than per family: Gemini 3 Pro Image makes thinking mandatory and answers
- * `effort: "none"` with a 400, while the 3.1 Flash keys have two thinking
- * levels and treat "low", "medium" and "high" as the same one. An unknown id
+ * than per family: one Gemini key may make thinking mandatory and answer
+ * `effort: "none"` with a 400, while another has two thinking levels and
+ * treats "low", "medium" and "high" as the same one. An unknown id
  * (an env override, or a key the registry has not caught up with) gets the full
  * set rather than none, so a level stays reachable.
  */
@@ -421,8 +421,8 @@ export const resolveToolModelId = (
  * "default".
  *
  * A level the chosen model does not accept becomes "default", so a setting
- * remembered from another model cannot be sent as, say, "none" to Gemini 3 Pro
- * Image, which answers that with a 400.
+ * remembered from another model cannot be sent as, say, "none" to a model that
+ * does not list it; some endpoints answer that with a 400.
  */
 export const resolveToolReasoningLevel = (
   tool: ToolDefinition,

@@ -36,7 +36,7 @@
   {
     id: "openai/gpt-image-2.5-sunburst",
     name: "GPT Image 2.5 Sunburst",
-    description: "Good with small details. Slower than the Gemini models.",
+    description: "Good with small details. Slower than Nano Banana 3.",
     // Priced by tokens, so the price of a run depends on the images sent and
     // the size asked for: about $0.003 for a small generation, $0.04 for an edit
     // with three references. The rates are as published and were confirmed to
@@ -67,31 +67,72 @@
   },
 
   {
-    id: "google/gemini-3-pro-image",
-    name: "Gemini 3 Pro Preview",
-    badge: "Great but Expensive",
-    // Every model offered here leaves alone the parts of an image it was not
-    // asked to change, so a tooltip says only how a model differs from the
-    // others.
-    description: "Follows your instructions better than the others here, but costs more.",
-    pricePerImageUsd: 0.14,
-    // Measured against OpenRouter 2026-09-01: this key resolves to the
-    // google/gemini-3-pro-image-20260528 snapshot, which rejects 4K. Only the
-    // older preview snapshots still take 4K.
-    maxImageSize: "2K",
+    // GPT Image 2.6 Sunburst. OpenRouter serves it from the images API alone,
+    // like 2.5, at the same rates: $5/M text input, $8/M image input, $30/M
+    // image output (GET /api/v1/images/models/openai/gpt-image-2.6-sunburst/endpoints,
+    // 2026-12-09).
+    //
+    // Unlike 2.5 it takes `output_format: "gif"` and returns an animated GIF,
+    // so Make GIF asks it for one directly. Measured 2026-12-09 from 1024x1024
+    // pictures: every GIF had 9 frames of 200 ms each, even when the prompt
+    // asked for 12. With `quality: "auto"` (the app's default) two GIFs came
+    // back 512x512 for $0.045 each; with no quality sent, five came back
+    // 928x928 for $0.087 to $0.169. A `size` is read as the size of each
+    // frame, and 1024x1024 is refused for 9 frames, so a GIF request sends
+    // none.
+    id: "openai/gpt-image-2.6-sunburst",
+    name: "GPT Image 2.6 Sunburst",
+    description: "Makes animated GIFs itself. Good with small details.",
+    tokenPricing: {
+      textInputUsdPerMillion: 5,
+      imageInputUsdPerMillion: 8,
+      outputUsdPerMillion: 30,
+    },
+    openRouterEndpoint: "images",
+    sizeParameter: "size",
+    makesAnimatedGif: true,
+    supportedAspectRatios: ["2:3", "3:4", "9:16", "1:1", "4:3", "3:2", "16:9", "21:9"],
+    maxInputImages: 16,
+    qualityLevels: ["auto", "low", "medium", "high", "xhigh", "max"],
+  },
+
+  {
+    // Nano Banana 3, released 2026-12-08. Google gave it no "Gemini x.y"
+    // name; OpenRouter and Google's API both call it gemini-nano-banana-3.
+    id: "google/gemini-nano-banana-3",
+    // A tool that someone set to one of these keys runs on this entry instead.
+    replaces: ["google/gemini-3-pro-image"],
+    name: "Nano Banana 3",
+    badge: "Great",
+    description: "Good for changing an image. It leaves alone the parts you did not ask it to change. It can make a background truly transparent.",
+    // Rates (2026-12-09): $1.50/M input, $7.50/M text and reasoning output,
+    // $30/M image output. Measured the same day: an edit of a 400x400 picture
+    // at 1K cost $0.037-0.038, a 2K generation $0.051 and a 4K one $0.114. A
+    // 1K image is 1120 image tokens.
+    pricePerImageUsd: 0.04,
+    pricePerImageUsdBySize: { "1K": 0.04, "2K": 0.051, "4K": 0.114 },
+    // Measured 2026-12-09: this key returns 1K, 2K and 4K (1024, 2048 and 4096
+    // pixels square).
+    maxImageSize: "4K",
     sizeParameter: "image_config.image_size",
-    // This key lists "reasoning" in supported_parameters (checked 2026-09-11),
-    // but thinking is mandatory on it: it answers effort "none" with a 400, so
-    // "none" is absent here. Google documents two thinking levels for Gemini 3
-    // Pro, "low" and "high"; "medium" is accepted (a 200 and an image, checked
-    // 2026-09-12) but coerced to one of those two, so it is not offered. It
-    // declares no initialReasoningLevel, so the picker starts at "default".
-    reasoningLevels: ["default", "low", "high"],
-    // For "Break Comic into Images", prefer the Flash-tier model: Pro tends to
-    // "sanitize" content while extracting (observed repeatedly: it redrew an
-    // open-defecation panel onto a porcelain toilet).
-    // Google Gemini docs list these ratios for Gemini 3 Pro Image Preview.
+    // Measured 2026-12-09: thinking is always on. No parameter, "none" and
+    // "minimal" each spent ~200 reasoning tokens and took ~5s; "high" spent
+    // ~2280 and took 17s for $0.015 more. "none" is accepted (a 200) but
+    // changes nothing. So the dial has two positions.
+    reasoningLevels: ["default", "high"],
+    // Measured 2026-12-09 on a 2000x1000 book page with a one-line edit: sent
+    // no aspect ratio, the result came back 2880x1440 with the page in place
+    // (SSIM 0.993 against the page); sent 16:9, the nearest ratio it lists,
+    // the page was redrawn taller with everything moved (SSIM 0.31), and
+    // sent 21:9 it was cropped (0.29). A 3:1 banner came back 3:1 (0.963).
+    keepsSourceShape: true,
+    // It returns a PNG with a real alpha channel when asked for transparency
+    // (measured 2026-12-09 by sending it "Replace the background with
+    // transparency." directly). Other requests come back as JPEG.
+    // OpenRouter's GET /api/v1/images/models lists these 14 ratios.
     supportedAspectRatios: [
+      "1:8",
+      "1:4",
       "2:3",
       "3:4",
       "4:5",
@@ -102,6 +143,8 @@
       "3:2",
       "16:9",
       "21:9",
+      "4:1",
+      "8:1",
     ],
     // OpenRouter's GET /api/v1/images/models: input_references max 14. The
     // count includes the image being edited.
@@ -126,7 +169,7 @@
     pricePerImageUsd: 0.035,
     pricePerImageUsdBySize: { "1K": 0.035, "2K": 0.051, "4K": 0.114 },
     // Measured the same day: 1K, 2K and 4K each returned an image of exactly
-    // that size (4096x4096 for 4K at 1:1), unlike the Gemini 3 keys above.
+    // that size (4096x4096 for 4K at 1:1).
     maxImageSize: "4K",
     sizeParameter: "image_config.image_size",
     // Recommended for "Break Comic into Images", on the strength of its

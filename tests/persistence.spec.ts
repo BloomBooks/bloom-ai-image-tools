@@ -36,11 +36,11 @@ test.describe("state persistence", () => {
     await modelPicker.click();
     // Each item's accessible name is the model's description tooltip, so pick
     // it out by the name shown on it.
-    await page.getByRole("menuitem").filter({ hasText: "Gemini 3 Pro Preview" }).click();
+    await page.getByRole("menuitem").filter({ hasText: "Nano Banana 3" }).click();
 
     await modelPicker.click();
     const reasoningSelect = page.getByTestId("tool-reasoning-custom");
-    // Gemini 3 Pro names no initialReasoningLevel, so an untouched tool sits at
+    // Nano Banana 3 names no initialReasoningLevel, so an untouched tool sits at
     // "Default" until the user picks a level.
     await expect(reasoningSelect).toHaveText(/Default/i);
     await reasoningSelect.click();
@@ -80,7 +80,7 @@ test.describe("state persistence", () => {
     await expect(promptLocator).toHaveValue(promptValue);
     await expect(page.getByTestId("tool-model-picker-custom")).toHaveAttribute(
       "aria-label",
-      /Gemini 3 Pro Preview/,
+      /Nano Banana 3/,
     );
 
     await page.getByTestId("tool-model-picker-custom").click();

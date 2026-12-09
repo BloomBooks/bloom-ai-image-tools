@@ -4,8 +4,8 @@
 // The image model is asked to EDIT the page in place (remove borders/text/
 // background, straighten). Edit-framing preserves the artwork far better than
 // describing a new image. Captions come from a separate cheap text call, so
-// this works with models that can't return image+text in one turn (e.g. Gemini
-// 3.1 Flash). The cleaned sheet is then split locally by connected components.
+// this works with models that can't return image+text in one turn. The
+// cleaned sheet is then split locally by connected components.
 
 // Vision model for the text-only caption transcription. Needs reliable
 // verbatim OCR; Gemini 3.1 Pro has tested well and a full pass costs about a

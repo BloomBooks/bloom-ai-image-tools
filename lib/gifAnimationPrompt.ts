@@ -58,6 +58,27 @@ export const getGifSheetLayout = (
 export const getGifSheetAspectRatio = (frameCount: number): string =>
   getGifSheetLayout(frameCount).aspectRatio;
 
+/**
+ * Set to "true" in the params the prompt template sees when the run's model
+ * returns the GIF itself (ModelInfo.makesAnimatedGif), so Make GIF asks for
+ * the animation instead of a sprite sheet. Not a declared parameter; the run
+ * path adds it.
+ */
+export const MODEL_MAKES_GIF_PARAM = "modelMakesGif";
+
+/**
+ * The Make GIF prompt for a model that returns the animated GIF itself. It
+ * names no frame count, because such a model picks its own: GPT Image 2.6
+ * Sunburst made 9 frames when asked for 12.
+ */
+export const buildGifAnimationDirectPrompt = (ending: GifEnding = "loop"): string => {
+  const endingText =
+    ending === "loop"
+      ? "The animation must loop seamlessly: design the motion as a cycle that returns to its starting pose, so the last frame leads smoothly back into the first with no jump."
+      : "Animate the action one way, from start to finish, and let the last frame be the natural end state; never reset or undo the action at the end.";
+  return `Turn the supplied reference image into a short animated GIF of its main subject. Keep the subject exactly as in the image in every frame: the same character design, proportions, colors, outline style and art style. The camera never moves: keep the subject at the same place and scale, so only the parts that act move. ${endingText} If no specific action is given, animate a subtle idle loop: gentle breathing, an occasional blink, and a slight shift of weight. Use a plain white background with no scenery, no text, no borders and no motion lines.`;
+};
+
 export const buildGifAnimationSheetPrompt = (
   frameCount: number = DEFAULT_GIF_FRAME_COUNT,
   ending: GifEnding = "loop",

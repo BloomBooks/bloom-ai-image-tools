@@ -83,6 +83,7 @@ import {
   toolParameterPlaceholder,
   toolTitle,
 } from "./toolStrings";
+import { fillArtStyleParams } from "./toolParams";
 
 // Must match the catalog id in data/models-registry.json5. Keep in sync if the
 // registry id changes.
@@ -662,14 +663,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
       }
     });
 
-    tool.parameters.forEach((param) => {
-      if (param.type === "art-style") {
-        const styleValue = payload[param.name] ?? param.defaultValue ?? selectedArtStyleId ?? "";
-        payload[param.name] = styleValue;
-      }
-    });
-
-    onApplyTool(tool.id, payload);
+    onApplyTool(tool.id, fillArtStyleParams(tool, payload, selectedArtStyleId));
   };
 
   const renderParameterField = useCallback(

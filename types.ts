@@ -147,9 +147,9 @@ export interface ModelInfo {
    *
    * The levels are per model, not per family: `GET /api/v1/models/<id>/endpoints`
    * says whether a key lists `reasoning` among its `supported_parameters`, and
-   * beyond that the levels differ — Gemini 3 Pro Image rejects `effort: "none"`
-   * with a 400, and the 3.1 Flash keys have only two thinking levels, so three
-   * of the five names would buy the same request. So each entry lists its own.
+   * beyond that the levels differ: one key rejects `effort: "none"` with a 400,
+   * and another has only two thinking levels, so three of the five names would
+   * buy the same request. So each entry lists its own.
    */
   reasoningLevels?: ModelReasoningLevel[];
   /** Where the picker starts, which must be one of `reasoningLevels`. */
@@ -161,6 +161,22 @@ export interface ModelInfo {
    * A picked value is sent as `quality` by editImageViaImagesApi.
    */
   qualityLevels?: ModelImageQuality[];
+  /**
+   * The model returns an animated GIF when the images API is sent
+   * `output_format: "gif"` (OpenRouter's `GET /api/v1/images/models` lists
+   * "gif" among the key's `output_format` values). Make GIF then asks it for
+   * the GIF directly instead of for a sprite sheet that the app cuts into
+   * frames. Such a model picks its own frame count and timing.
+   */
+  makesAnimatedGif?: boolean;
+  /**
+   * Sent no aspect ratio, the model returns an edit in the shape of the image
+   * being edited, whatever its ratio. The run then sends no ratio for an edit
+   * whose shape follows its image (ImageRequestPlan.shapeLeftToModel), because
+   * sent the nearest ratio on its list the model redraws the picture to fill
+   * that shape, moving everything in it.
+   */
+  keepsSourceShape?: boolean;
   supportedAspectRatios?: string[];
   /**
    * Highest `image_config.image_size` tier this model accepts. A request above
@@ -237,7 +253,7 @@ export interface ToolDefinition {
    * Models this tool may run on, in display order. The first recommended model
    * (see `recommendedModelIds`) is the default; the user can switch to any other
    * id in this list. When omitted, the tool falls back to the shared default
-   * list (all image-capable catalog models, Gemini 3.1 Flash recommended).
+   * list (all image-capable catalog models, the catalog default recommended).
    */
   modelIds?: string[];
   /**

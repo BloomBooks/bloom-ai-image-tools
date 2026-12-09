@@ -87,8 +87,8 @@ export interface EditImageResult {
   imageData: string; // Data URL for the FIRST returned image (back-compat)
   /**
    * ALL images the model returned, in order, as data URLs. Usually length 1,
-   * but interleaved image models (e.g. Gemini 3 Pro Image) can emit several in
-   * one response — e.g. one image per comic panel instead of a single grid.
+   * but interleaved image models can emit several in one response — e.g. one
+   * image per comic panel instead of a single grid.
    * `imageData` is `images[0]`.
    */
   images: string[];
@@ -136,6 +136,12 @@ export interface EditImageOptions {
    */
   quality?: ModelImageQuality | null;
   /**
+   * The `output_format` to send on the images API. "gif" asks a model whose
+   * catalog entry sets makesAnimatedGif for an animated GIF. Absent sends
+   * none. The chat path ignores it.
+   */
+  outputFormat?: "gif";
+  /**
    * Optional human-facing names aligned by index with `base64Images`. When a
    * name is present, a short text part is inserted right before that image so
    * the model can associate the picture with the name the prompt refers to
@@ -157,12 +163,86 @@ export interface EditImageOptions {
    * then falls back to drawing the prompt.
    */
   targetSlotPageLabel?: string | null;
+  /** Told about every OpenRouter response this call receives (see OpenRouterResponseRecord). */
+  onResponse?: (record: OpenRouterResponseRecord) => void;
 }
 
 export interface GenerateTextOptions {
   signal?: AbortSignal;
   modelId?: string;
+  /** Told about every OpenRouter response this call receives (see OpenRouterResponseRecord). */
+  onResponse?: (record: OpenRouterResponseRecord) => void;
 }
+
+/**
+ * One OpenRouter HTTP response as a caller can account for it: which model it
+ * asked for, how it went, what it cost (`usage.cost`) and how many images it
+ * carried. A call can make several requests (retries, fallback models), and
+ * each gets its own record, failed ones included. The model-eval hook
+ * (`__bloomModelEvalRun` in lib/modelEvalRun.ts) uses it to
+ * charge each request to the run that made it while several runs are in
+ * flight.
+ */
+export interface OpenRouterResponseRecord {
+  url: string;
+  model: string;
+  status: number;
+  usage: Record<string, unknown> | null;
+  imageCount: number;
+  /** The JSON body sent, with each image's data replaced by summarizeRequestBody. */
+  request: unknown;
+}
+
+/**
+ * A request body as it can be kept and shown: the same JSON, with every data
+ * URL (an image sent inline) replaced by a short description of it, so the
+ * record holds the prompt and settings and not megabytes of pictures.
+ */
+export const summarizeRequestBody = (body: unknown): unknown => {
+  if (typeof body === "string")
+    return body.startsWith("data:")
+      ? `<${body.slice(5, body.indexOf(";") > 0 ? body.indexOf(";") : 30)} image, ${Math.round((body.length * 3) / 4 / 1024)} KB>`
+      : body;
+  if (Array.isArray(body)) return body.map(summarizeRequestBody);
+  if (body && typeof body === "object")
+    return Object.fromEntries(Object.entries(body).map(([k, v]) => [k, summarizeRequestBody(v)]));
+  return body;
+};
+
+const countResponseImages = (data: any): number => {
+  if (Array.isArray(data?.data)) return data.data.length;
+  const choices = Array.isArray(data?.choices) ? data.choices : [];
+  return choices.reduce(
+    (sum: number, choice: any) =>
+      sum + (Array.isArray(choice?.message?.images) ? choice.message.images.length : 0),
+    0,
+  );
+};
+
+// An observer that throws must not change what the call does.
+const reportResponse = (
+  onResponse: ((record: OpenRouterResponseRecord) => void) | undefined,
+  url: string,
+  model: string,
+  status: number,
+  data: any,
+  /** The request body as sent, before JSON.stringify. */
+  sentBody: unknown,
+) => {
+  if (!onResponse) return;
+  try {
+    onResponse({
+      url,
+      model,
+      status,
+      usage: (data?.usage as Record<string, unknown>) ?? null,
+      imageCount: countResponseImages(data),
+      request: summarizeRequestBody(sentBody),
+    });
+  } catch (error) {
+    console.warn("[openRouter] onResponse observer failed", error);
+  }
+};
 
 export interface OpenRouterCredits {
   totalCredits: number;
@@ -250,8 +330,10 @@ const stripMarkdownCodeFence = (text: string): string => {
 /**
  * Maps an explicit aspect ratio to Gemini's aspect_ratio format.
  */
-function mapAspectRatioToGeminiAspectRatio(aspectRatio?: string): string {
-  return aspectRatio?.trim() || "1:1";
+function mapAspectRatioToGeminiAspectRatio(aspectRatio?: string): string | null {
+  const value = aspectRatio?.trim() || "1:1";
+  // "auto" leaves the shape to the model: the request names none.
+  return value === AUTO_ASPECT_RATIO ? null : value;
 }
 
 /**
@@ -474,6 +556,10 @@ const DEFAULT_DUMMY_DELAY_MS = 1000;
  *   OpenRouter rate limit.
  * - `window.__bloomDummyDelayMs`: delay (ms) applied before every dummy call.
  *   Defaults to `DEFAULT_DUMMY_DELAY_MS`; set to 0 for instant dummy calls.
+ *
+ * The model-eval hook `window.__bloomModelEvalRun`, which runs a tool without
+ * the UI on any model, the Local Dummy included, is installed under the rule
+ * that offers the Local Dummy and documented at ModelEvalRunRequest in lib/modelEvalRun.ts.
  */
 declare global {
   interface Window {
@@ -902,6 +988,7 @@ const editImageViaImagesApi = async (
     // Only a model whose catalog entry lists qualityLevels ever gets one here
     // (see resolveToolQuality); omitted, the model uses its own default.
     ...(options?.quality ? { quality: options.quality } : {}),
+    ...(options?.outputFormat ? { output_format: options.outputFormat } : {}),
   };
 
   // Source images ride along as reference images. They can be HTTP(S) URLs or
@@ -967,6 +1054,14 @@ const editImageViaImagesApi = async (
       } catch {
         data = { _nonJsonBody: rawText };
       }
+      reportResponse(
+        options?.onResponse,
+        `${OPENROUTER_BASE_URL}/images`,
+        modelForRequest,
+        response.status,
+        data,
+        body,
+      );
 
       if (!response.ok) {
         const detailMessage = getOpenRouterErrorDetail(data);
@@ -1218,7 +1313,7 @@ export const editImage = async (
     ...(usesImageConfig
       ? {
           image_config: {
-            aspect_ratio: geminiAspectRatio,
+            ...(geminiAspectRatio ? { aspect_ratio: geminiAspectRatio } : {}),
             image_size: requestedImageSize,
           },
         }
@@ -1238,8 +1333,8 @@ export const editImage = async (
   //     same request is the EXPENSIVE failure — don't. Fail immediately with
   //     a message telling the user to pick a lower reasoning level.
   //
-  // We never send effort:"none": several image endpoints (e.g. Gemini 3 Pro
-  // Image) make reasoning mandatory and reject "none" with a 400 ("Reasoning is
+  // We never send effort:"none": some image endpoints make reasoning
+  // mandatory and reject "none" with a 400 ("Reasoning is
   // mandatory for this endpoint and cannot be disabled"). "default" (and an
   // explicit "none" request) omit the reasoning parameter entirely and leave
   // the decision to the model.
@@ -1323,6 +1418,14 @@ export const editImage = async (
       } catch {
         data = { _nonJsonBody: rawText };
       }
+      reportResponse(
+        options?.onResponse,
+        `${OPENROUTER_BASE_URL}/chat/completions`,
+        modelForRequest,
+        response.status,
+        data,
+        body,
+      );
 
       if (!response.ok) {
         const detailMessage = getOpenRouterErrorDetail(data);
@@ -1549,6 +1652,14 @@ export const generateText = async (
       } catch {
         data = { _nonJsonBody: rawText };
       }
+      reportResponse(
+        options?.onResponse,
+        `${OPENROUTER_BASE_URL}/chat/completions`,
+        modelForRequest,
+        response.status,
+        data,
+        { model: modelForRequest, ...baseRequest },
+      );
 
       if (!response.ok) {
         const detailMessage = getOpenRouterErrorDetail(data);

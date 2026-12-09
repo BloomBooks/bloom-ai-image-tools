@@ -40,11 +40,13 @@ import {
   RESOLVED_IMAGE_KIND_PARAM,
 } from "../../lib/imageKind";
 import {
+  buildGifAnimationDirectPrompt,
   buildGifAnimationSheetPrompt,
   DEFAULT_GIF_ENDING_OPTION,
   DEFAULT_GIF_FRAME_COUNT,
   GIF_ENDING_OPTIONS,
   GIF_FRAME_COUNT_OPTIONS,
+  MODEL_MAKES_GIF_PARAM,
   parseGifEnding,
   parseGifFrameCount,
 } from "../../lib/gifAnimationPrompt";
@@ -356,16 +358,21 @@ export const ALL_TOOLS: ToolDefinition[] = (
         },
       ],
       promptTemplate: (params: Record<string, string>) => {
-        // Magenta boxes: the generator registers each frame to the box it
-        // drew (best measured stability), the slicer cuts on exact known
-        // rectangles, and any compliance failure is obvious on the kept
-        // sheet. The invisible-grid slicing remains the automatic fallback
-        // when a model doesn't draw usable boxes.
-        const basePrompt = buildGifAnimationSheetPrompt(
-          parseGifFrameCount(params.frameCount),
-          parseGifEnding(params.ending),
-          { magentaBoxes: true },
-        );
+        // A model that returns the GIF itself is asked for the animation.
+        // Every other model draws a sprite sheet with magenta boxes: the
+        // generator registers each frame to the box it drew (best measured
+        // stability), the slicer cuts on exact known rectangles, and any
+        // compliance failure is obvious on the kept sheet. The invisible-grid
+        // slicing remains the automatic fallback when a model doesn't draw
+        // usable boxes.
+        const basePrompt =
+          params[MODEL_MAKES_GIF_PARAM] === "true"
+            ? buildGifAnimationDirectPrompt(parseGifEnding(params.ending))
+            : buildGifAnimationSheetPrompt(
+                parseGifFrameCount(params.frameCount),
+                parseGifEnding(params.ending),
+                { magentaBoxes: true },
+              );
         return appendOptionalInstructions(
           basePrompt,
           params.animationDescription,
@@ -374,6 +381,13 @@ export const ALL_TOOLS: ToolDefinition[] = (
       },
       referenceImages: "1",
       editImage: false,
+      // Nano Banana 3 draws a sprite sheet that the app cuts into frames;
+      // GPT Image 2.6 Sunburst returns the GIF itself. Measured 2026-12-09
+      // through the app from one 1024x1024 picture: a Nano Banana 3 sheet
+      // cost $0.058 and made a 12-frame GIF; a Sunburst GIF cost $0.045 for
+      // 9 frames at 512x512.
+      modelIds: ["google/gemini-nano-banana-3", "openai/gpt-image-2.6-sunburst"],
+      recommendedModelIds: ["google/gemini-nano-banana-3", "openai/gpt-image-2.6-sunburst"],
       derivedResultMode: "animated-gif",
       // Keep the raw sprite sheet in history next to the GIF so a bad result
       // can be diagnosed (was it drawn wrong, or cut wrong?).
@@ -447,9 +461,8 @@ export const ALL_TOOLS: ToolDefinition[] = (
       // GPT Image 2.5 only. Asked for a canvas of a different shape from the
       // picture, it keeps the picture's proportions and letterboxes with solid
       // bars as told, so an image outside a model's shape limits can still be
-      // scaled up and cropped back. Gemini 3 Pro Image ignores that instruction
-      // and paints the scene out to fill the canvas, and costs ten times as
-      // much for the same job.
+      // scaled up and cropped back. No other model has been checked for that,
+      // so the tool offers only this one.
       modelIds: ["openai/gpt-image-2.5-sunburst"],
       recommendedModelIds: ["openai/gpt-image-2.5-sunburst"],
       allowBatch: true,
@@ -514,13 +527,13 @@ export const ALL_TOOLS: ToolDefinition[] = (
       editImage: true,
       // GPT Image 2.5 Sunburst is the recommended engine for splitting comics
       // apart; the remaining catalog models stay selectable as alternatives.
-      // Watch for sanitizing here — Gemini 3 Pro redraws scenes it dislikes
-      // while extracting, and Sunburst has not been tested for that.
+      // Watch for sanitizing here: a model can redraw scenes it dislikes while
+      // extracting, and Sunburst has not been tested for that.
       recommendedModelIds: ["openai/gpt-image-2.5-sunburst"],
       // Leave reasoning at the model default for the cleanup-edit image call.
-      // With reasoning forced on (e.g. Flash's "high" initial level) the
-      // model "plans a better poster" and redraws the artwork wholesale; the
-      // faithful runs all omitted the reasoning parameter.
+      // With reasoning forced on, the model "plans a better poster" and
+      // redraws the artwork wholesale; the faithful runs all omitted the
+      // reasoning parameter.
       imageReasoningLevel: "default",
       derivedResultMode: "split-images",
       keepDerivedSourceSheet: true,
@@ -581,8 +594,7 @@ export const ALL_TOOLS: ToolDefinition[] = (
       referenceImages: "0",
       // GPT Image 2.5 only, for the same reason Improve Quality pins it: asked
       // for a canvas of a different shape from the picture, it letterboxes with
-      // solid bars as told, where Gemini 3 Pro Image paints the scene out to
-      // fill the canvas.
+      // solid bars as told, and no other model has been checked for that.
       modelIds: ["openai/gpt-image-2.5-sunburst"],
       allowBatch: true,
     },
@@ -744,9 +756,9 @@ export const ALL_TOOLS: ToolDefinition[] = (
         );
       },
       referenceImages: "0",
-      // Only offer these engines: GPT Image 2.5 Sunburst (default) and Gemini 3
-      // Pro Preview. Other catalog models are hidden.
-      modelIds: ["openai/gpt-image-2.5-sunburst", "google/gemini-3-pro-image"],
+      // Only offer these engines: GPT Image 2.5 Sunburst (default) and Nano
+      // Banana 3. Other catalog models are hidden.
+      modelIds: ["openai/gpt-image-2.5-sunburst", "google/gemini-nano-banana-3"],
       recommendedModelIds: ["openai/gpt-image-2.5-sunburst"],
       allowBatch: true,
     },

@@ -19,11 +19,11 @@ import {
   resolveToolReasoningLevel,
   snapPixelsForModel,
 } from "../modelsCatalog";
-import type { ToolDefinition } from "../../types";
+import type { ModelInfo, ToolDefinition } from "../../types";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
 
 const NANO_BANANA_2_1 = "google/gemini-nano-banana-2.1";
-const GEMINI_PRO = "google/gemini-3-pro-image";
+const NANO_BANANA_3 = "google/gemini-nano-banana-3";
 const SUNBURST = "openai/gpt-image-2.5-sunburst";
 
 const getTool = (id: string): ToolDefinition => {
@@ -39,7 +39,7 @@ describe("per-tool model resolution", () => {
     const tool = getTool("generate_image");
     const optionIds = getToolModelOptions(tool).map((m) => m.id);
 
-    expect(optionIds).toContain(NANO_BANANA_2_1);
+    expect(optionIds).toContain(NANO_BANANA_3);
     expect(optionIds).toContain(SUNBURST);
     expect(getRecommendedModelIds(tool)).toEqual([DEFAULT_MODEL?.id]);
     expect(resolveToolModelId(tool, {})).toBe(DEFAULT_MODEL?.id);
@@ -59,7 +59,7 @@ describe("per-tool model resolution", () => {
 
   it("honors a valid persisted choice but falls back when it is no longer an option", () => {
     const tool = getTool("generate_image");
-    expect(resolveToolModelId(tool, { generate_image: GEMINI_PRO })).toBe(GEMINI_PRO);
+    expect(resolveToolModelId(tool, { generate_image: NANO_BANANA_3 })).toBe(NANO_BANANA_3);
     // Unknown / removed model id -> first recommended.
     expect(resolveToolModelId(tool, { generate_image: "made/up-model" })).toBe(DEFAULT_MODEL?.id);
   });
@@ -70,57 +70,64 @@ describe("per-tool model resolution", () => {
     expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
       NANO_BANANA_2_1,
     );
+    expect(getModelInfoById("google/gemini-3-pro-image")).toBeNull();
+    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3-pro-image" })).toBe(
+      NANO_BANANA_3,
+    );
   });
 
   it("does not move a replaced model's choice onto a model the tool does not offer", () => {
-    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [SUNBURST, GEMINI_PRO] };
+    const tool: ToolDefinition = {
+      ...getTool("generate_image"),
+      modelIds: [SUNBURST, NANO_BANANA_3],
+    };
     expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
       SUNBURST,
     );
   });
 
   it("treats a single-option tool as not editable", () => {
-    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [NANO_BANANA_2_1] };
-    expect(getToolModelOptions(tool).map((m) => m.id)).toEqual([NANO_BANANA_2_1]);
+    const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [NANO_BANANA_3] };
+    expect(getToolModelOptions(tool).map((m) => m.id)).toEqual([NANO_BANANA_3]);
   });
 });
 
 describe("per-tool reasoning resolution", () => {
+  // No catalog model declares an initialReasoningLevel, so the tests of that
+  // step of the chain give Nano Banana 3 one. It keeps Nano Banana 3's id, so
+  // the levels it accepts are still the catalog's ["default", "high"].
+  const startsAtHigh = (): ModelInfo => ({
+    ...getModelInfoById(NANO_BANANA_3)!,
+    initialReasoningLevel: "high",
+  });
+
   it("prefers the per-tool override above everything else", () => {
     const tool = getTool("break_comic_into_images");
-    // Gemini Flash rather than the catalog default: an override can only be
+    // Nano Banana 3 rather than the catalog default: an override can only be
     // shown to win on a model that takes reasoning at all.
-    const flash = getModelInfoById(NANO_BANANA_2_1);
-    expect(resolveToolReasoningLevel(tool, flash, { break_comic_into_images: "high" })).toBe(
+    const nanoBanana = getModelInfoById(NANO_BANANA_3);
+    expect(resolveToolReasoningLevel(tool, nanoBanana, { break_comic_into_images: "high" })).toBe(
       "high",
     );
   });
 
   it("applies the tool's imageReasoningLevel cap over the model's initial level", () => {
     const tool = getTool("break_comic_into_images");
-    // Gemini Flash starts at "high", but break-comic caps reasoning at
-    // "default". Name the model rather than using DEFAULT_MODEL: the cap can
-    // only be shown to win over a model that declares an initial level.
-    const flash = getModelInfoById(NANO_BANANA_2_1);
-    expect(flash?.initialReasoningLevel).toBe("high");
-    expect(resolveToolReasoningLevel(tool, flash, {})).toBe("default");
+    // The model starts at "high", but break-comic caps reasoning at "default".
+    expect(resolveToolReasoningLevel(tool, startsAtHigh(), {})).toBe("default");
   });
 
   it("falls back to the model's initial reasoning level", () => {
     const tool = getTool("generate_image");
-    // Gemini Flash rather than the catalog default, because this checks the
-    // initialReasoningLevel step of the chain and only some models declare one.
-    const flash = getModelInfoById(NANO_BANANA_2_1);
-    expect(flash?.initialReasoningLevel).toBe("high");
-    expect(resolveToolReasoningLevel(tool, flash, {})).toBe("high");
+    expect(resolveToolReasoningLevel(tool, startsAtHigh(), {})).toBe("high");
   });
 
   it('uses "default" for a model that declares no initial reasoning level', () => {
     const tool = getTool("generate_image");
-    // Gemini 3 Pro takes reasoning but names no starting level.
-    const pro = getModelInfoById(GEMINI_PRO);
-    expect(pro?.initialReasoningLevel).toBeUndefined();
-    expect(resolveToolReasoningLevel(tool, pro, {})).toBe("default");
+    // Nano Banana 3 takes reasoning but names no starting level.
+    const nanoBanana = getModelInfoById(NANO_BANANA_3);
+    expect(nanoBanana?.initialReasoningLevel).toBeUndefined();
+    expect(resolveToolReasoningLevel(tool, nanoBanana, {})).toBe("default");
   });
 });
 
@@ -150,8 +157,7 @@ describe("model pricing declarations", () => {
       }
     }
     expect(getModelInfoById(SUNBURST)?.tokenPricing).toBeDefined();
-    expect(getModelInfoById(NANO_BANANA_2_1)?.pricePerImageUsd).toBe(0.035);
-    expect(getModelInfoById(GEMINI_PRO)?.pricePerImageUsd).toBe(0.14);
+    expect(getModelInfoById(NANO_BANANA_3)?.pricePerImageUsd).toBe(0.04);
   });
 });
 
@@ -174,8 +180,7 @@ describe("measured stats lookup", () => {
 
 describe("OpenRouter endpoint routing", () => {
   it("routes chat-style image models to chat/completions", () => {
-    expect(getOpenRouterEndpointForModel(NANO_BANANA_2_1)).toBe("chat/completions");
-    expect(getOpenRouterEndpointForModel(GEMINI_PRO)).toBe("chat/completions");
+    expect(getOpenRouterEndpointForModel(NANO_BANANA_3)).toBe("chat/completions");
   });
 
   it("routes dedicated image models to the images API", () => {
@@ -191,14 +196,10 @@ describe("OpenRouter endpoint routing", () => {
 
 describe("reasoning levels per model", () => {
   it("offers the levels the model declares", () => {
-    // The 3.1 Flash keys have two thinking levels (Google's "minimal" and
-    // "high"); measured 2026-09-12, "low", "medium" and "high" all bought the
-    // same ~480 reasoning tokens and "none" bought what omitting the parameter
-    // buys. So the picker offers the two positions that differ.
-    expect(getReasoningLevelsForModel(NANO_BANANA_2_1)).toEqual(["default", "high"]);
-    // Google documents "low" and "high" for Gemini 3 Pro; "medium" is accepted
-    // but coerced, so it is not offered.
-    expect(getReasoningLevelsForModel(GEMINI_PRO)).toEqual(["default", "low", "high"]);
+    // Measured 2026-12-09: on Nano Banana 3, no parameter, "none" and
+    // "minimal" bought the same ~200 reasoning tokens and "high" bought ~2280.
+    // So the picker offers the two positions that differ.
+    expect(getReasoningLevelsForModel(NANO_BANANA_3)).toEqual(["default", "high"]);
   });
 
   it("offers quality only for the models that take it, starting at auto", () => {
@@ -211,14 +212,14 @@ describe("reasoning levels per model", () => {
       "xhigh",
       "max",
     ]);
-    expect(getQualityLevelsForModel(NANO_BANANA_2_1)).toEqual([]);
+    expect(getQualityLevelsForModel(NANO_BANANA_3)).toEqual([]);
     expect(resolveToolQuality(tool, getModelInfoById(SUNBURST)!, {})).toBe("auto");
     expect(resolveToolQuality(tool, getModelInfoById(SUNBURST)!, { generate_image: "low" })).toBe(
       "low",
     );
     // A quality remembered under GPT Image 2.5 is not sent to a Gemini key.
     expect(
-      resolveToolQuality(tool, getModelInfoById(NANO_BANANA_2_1)!, { generate_image: "low" }),
+      resolveToolQuality(tool, getModelInfoById(NANO_BANANA_3)!, { generate_image: "low" }),
     ).toBeNull();
   });
 
@@ -229,10 +230,13 @@ describe("reasoning levels per model", () => {
       { token: "2k", label: "2k", pixels: "2048x2048" },
       { token: "4k", label: "4k", pixels: "2880x2880" },
     ]);
-    // A tier-token model shows the tokens as they are, up to its ceiling.
-    expect(getSizeOptionsForModel(["1k", "2k", "4k"], GEMINI_PRO, "1:1")).toEqual([
+    // A tier-token model shows the tokens as they are, up to its ceiling,
+    // which for Nano Banana 3 is 4K. imageSizeLimits.test.ts covers a ceiling
+    // that drops a token.
+    expect(getSizeOptionsForModel(["1k", "2k", "4k"], NANO_BANANA_3, "1:1")).toEqual([
       { token: "1k", label: "1k" },
       { token: "2k", label: "2k" },
+      { token: "4k", label: "4k" },
     ]);
   });
 
@@ -248,7 +252,7 @@ describe("reasoning levels per model", () => {
       width: 3840,
       height: 2160,
     });
-    expect(snapPixelsForModel(NANO_BANANA_2_1, { width: 4096, height: 2731 })).toEqual({
+    expect(snapPixelsForModel(NANO_BANANA_3, { width: 4096, height: 2731 })).toEqual({
       width: 4096,
       height: 2731,
     });
@@ -257,17 +261,17 @@ describe("reasoning levels per model", () => {
 
   it("caps input images at what the model's endpoint takes", () => {
     // From OpenRouter's GET /api/v1/images/models input_references ranges.
-    expect(getMaxInputImagesForModel(NANO_BANANA_2_1)).toBe(14);
-    expect(getMaxInputImagesForModel(GEMINI_PRO)).toBe(14);
+    expect(getMaxInputImagesForModel(NANO_BANANA_3)).toBe(14);
     expect(getMaxInputImagesForModel(SUNBURST)).toBe(16);
     // An id the catalog does not know gets no cap, and so no check.
     expect(getMaxInputImagesForModel("vendor/unknown-model")).toBeNull();
   });
 
-  it("leaves out a level the model rejects", () => {
-    // Gemini 3 Pro makes thinking mandatory: effort "none" comes back a 400.
-    expect(getReasoningLevelsForModel(GEMINI_PRO)).not.toContain("none");
-    expect(getReasoningLevelsForModel(GEMINI_PRO)).toContain("high");
+  it("leaves out a level the model does not list", () => {
+    // Nano Banana 3 accepts effort "none" but thinks anyway, so it does not
+    // list "none".
+    expect(getReasoningLevelsForModel(NANO_BANANA_3)).not.toContain("none");
+    expect(getReasoningLevelsForModel(NANO_BANANA_3)).toContain("high");
   });
 
   it("offers nothing for a model that takes no reasoning parameter", () => {
@@ -276,16 +280,16 @@ describe("reasoning levels per model", () => {
   });
 
   it("does not confuse the levels a model takes with the level it starts at", () => {
-    expect(getModelInfoById(GEMINI_PRO)?.initialReasoningLevel).toBeUndefined();
-    expect(getReasoningLevelsForModel(GEMINI_PRO).length).toBeGreaterThan(0);
+    expect(getModelInfoById(NANO_BANANA_3)?.initialReasoningLevel).toBeUndefined();
+    expect(getReasoningLevelsForModel(NANO_BANANA_3).length).toBeGreaterThan(0);
   });
 
-  it("falls back to a level a model rejects being asked for", () => {
+  it("falls back from a level the model does not list", () => {
     const tool = getTool("generate_image");
-    const pro = getModelInfoById(GEMINI_PRO);
-    // A "none" remembered from Gemini Flash must not follow the user to Pro.
-    expect(resolveToolReasoningLevel(tool, pro, { generate_image: "none" })).toBe("default");
-    expect(resolveToolReasoningLevel(tool, pro, { generate_image: "high" })).toBe("high");
+    const nanoBanana = getModelInfoById(NANO_BANANA_3);
+    // A "none" remembered from another model is not sent to Nano Banana 3.
+    expect(resolveToolReasoningLevel(tool, nanoBanana, { generate_image: "none" })).toBe("default");
+    expect(resolveToolReasoningLevel(tool, nanoBanana, { generate_image: "high" })).toBe("high");
   });
 
   it("ignores a stored level entirely for a model with no reasoning", () => {

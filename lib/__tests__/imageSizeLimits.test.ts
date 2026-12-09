@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   clampImageSizeTier,
   IMAGE_SIZE_TIERS,
@@ -17,12 +17,26 @@ import {
 } from "../modelsCatalog";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
 
-// The ceilings measured against OpenRouter on 2026-09-01 (Gemini 3 Pro) and
-// 2026-12-07 (Nano Banana 2.1). A model key resolves
-// to a dated snapshot, and the ceiling belongs to that snapshot, so these change
-// when OpenRouter republishes a key.
-const GEMINI_3_PRO = "google/gemini-3-pro-image";
-const NANO_BANANA_2_1 = "google/gemini-nano-banana-2.1";
+// Measured against OpenRouter on 2026-12-09. A model key resolves to a dated
+// snapshot, and the ceiling belongs to that snapshot, so this changes when
+// OpenRouter republishes a key.
+const NANO_BANANA_3 = "google/gemini-nano-banana-3";
+
+// No catalog model has a ceiling below 4K, so the catalog these tests read gets
+// one more entry with a 2K ceiling, to show what a ceiling does to a request.
+const { TWO_K_CEILING } = vi.hoisted(() => ({ TWO_K_CEILING: "test/two-k-ceiling" }));
+vi.mock("../../data/models-registry.json5", async (importOriginal) => {
+  const JSON5 = (await import("json5")).default;
+  const original = await importOriginal<{ default: string }>();
+  const models = JSON5.parse(original.default) as unknown[];
+  const twoKModel = {
+    id: TWO_K_CEILING,
+    name: "2K ceiling",
+    maxImageSize: "2K",
+    sizeParameter: "image_config.image_size",
+  };
+  return { default: JSON.stringify([...models, twoKModel]) };
+});
 
 const TOOL_SIZE_OPTIONS = ["1k", "2k", "4k"];
 
@@ -61,9 +75,8 @@ describe("clampImageSizeTier", () => {
 });
 
 describe("the catalog records a ceiling for every image_config model", () => {
-  it("caps Gemini 3 Pro at 2K and lets Nano Banana 2.1 go to 4K", () => {
-    expect(getMaxImageSizeForModel(GEMINI_3_PRO)).toBe("2K");
-    expect(getMaxImageSizeForModel(NANO_BANANA_2_1)).toBe("4K");
+  it("caps Nano Banana 3 at 4K", () => {
+    expect(getMaxImageSizeForModel(NANO_BANANA_3)).toBe("4K");
   });
 
   it("gives every google/* entry a valid ceiling", () => {
@@ -80,14 +93,14 @@ describe("the catalog records a ceiling for every image_config model", () => {
 });
 
 describe("resolveImageSizeTierForModel", () => {
-  it("reduces a 4K request on a stable Gemini key to 2K", () => {
-    expect(resolveImageSizeTierForModel(GEMINI_3_PRO, "4K")).toBe("2K");
+  it("reduces a 4K request on a model with a 2K ceiling to 2K", () => {
+    expect(resolveImageSizeTierForModel(TWO_K_CEILING, "4K")).toBe("2K");
   });
 
   it("passes a request the model accepts through unchanged", () => {
-    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "4K")).toBe("4K");
-    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "2K")).toBe("2K");
-    expect(resolveImageSizeTierForModel(NANO_BANANA_2_1, "1K")).toBe("1K");
+    expect(resolveImageSizeTierForModel(TWO_K_CEILING, "2K")).toBe("2K");
+    expect(resolveImageSizeTierForModel(TWO_K_CEILING, "1K")).toBe("1K");
+    expect(resolveImageSizeTierForModel(NANO_BANANA_3, "4K")).toBe("4K");
   });
 
   it("sends an unknown model id exactly what was asked for", () => {
@@ -96,14 +109,14 @@ describe("resolveImageSizeTierForModel", () => {
 });
 
 describe("getSizeTokenOptionsForModel", () => {
-  it("drops 4k for a model capped at 2K", () => {
+  it("drops 4k for a model with a 2K ceiling", () => {
     // Sanity check: 4k is on offer before the model narrows the list.
     expect(TOOL_SIZE_OPTIONS).toContain("4k");
-    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, GEMINI_3_PRO)).toEqual(["1k", "2k"]);
+    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, TWO_K_CEILING)).toEqual(["1k", "2k"]);
   });
 
-  it("keeps 4k for a model whose ceiling is 4K", () => {
-    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, NANO_BANANA_2_1)).toEqual(
+  it("keeps 4k for Nano Banana 3", () => {
+    expect(getSizeTokenOptionsForModel(TOOL_SIZE_OPTIONS, NANO_BANANA_3)).toEqual(
       TOOL_SIZE_OPTIONS,
     );
   });
@@ -115,7 +128,7 @@ describe("getSizeTokenOptionsForModel", () => {
   });
 
   it("keeps one option when every declared size is above the ceiling", () => {
-    expect(getSizeTokenOptionsForModel(["4k"], GEMINI_3_PRO)).toEqual(["4k"]);
+    expect(getSizeTokenOptionsForModel(["4k"], TWO_K_CEILING)).toEqual(["4k"]);
   });
 });
 
@@ -209,15 +222,11 @@ describe("snapToOpenAiImageSize", () => {
 
 describe("resolveImageSizeRequest", () => {
   it("gives a Gemini key its tier token, capped by the model ceiling", () => {
-    expect(resolveImageSizeRequest("google/gemini-3-pro-image", "4K")).toEqual({
-      parameter: "image_config.image_size",
-      value: "2K",
-    });
-    expect(resolveImageSizeRequest("google/gemini-nano-banana-2.1", "4K")).toEqual({
+    expect(resolveImageSizeRequest(NANO_BANANA_3, "4K")).toEqual({
       parameter: "image_config.image_size",
       value: "4K",
     });
-    expect(resolveImageSizeRequest("google/gemini-3-pro-image", "2K")).toEqual({
+    expect(resolveImageSizeRequest(TWO_K_CEILING, "4K")).toEqual({
       parameter: "image_config.image_size",
       value: "2K",
     });

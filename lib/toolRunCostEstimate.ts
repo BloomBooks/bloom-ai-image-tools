@@ -1,11 +1,12 @@
 import type { ModelInfo, ToolDefinition, ToolParams } from "../types";
 import {
+  ANIMATED_GIF_OUTPUT_TOKENS,
   DETAILED_EDIT_OUTPUT_TOKENS,
   estimateImageRunCostUsd,
   type ImageRunCostEstimate,
 } from "./imageCostEstimate";
 import { MAX_REFERENCE_IMAGE_EDGE } from "./imageProcessing";
-import { planImageRequest, predictOutputPixels } from "./imageRequestPlan";
+import { modelMakesGifForTool, planImageRequest, predictOutputPixels } from "./imageRequestPlan";
 import type { PixelSize } from "./imageSizes";
 import { canUseLocalDummyModelWithoutApiKey } from "./localModels";
 import { getPricePerImageUsd, getTokenPricingForModel } from "./modelsCatalog";
@@ -97,10 +98,15 @@ export const estimateToolRunCostUsd = (input: ToolRunCostInput): ToolRunCostEsti
     ...(requiresEditImage ? [targetImageResolution ?? DEFAULT_UNKNOWN_INPUT_RESOLUTION] : []),
     ...referenceResolutions.map(referenceResolutionAsSent),
   ];
-  // A tool that redraws the whole picture bills for its detail, which the
-  // size table cannot see (see DETAILED_EDIT_OUTPUT_TOKENS).
+  // A tool that redraws the whole picture bills for its detail, and an
+  // animated GIF for every frame; the size table sees neither (see
+  // DETAILED_EDIT_OUTPUT_TOKENS and ANIMATED_GIF_OUTPUT_TOKENS).
   const detail = estimateImageRunCostUsd(tokenPricing, inputImages, outputPixels, {
-    minOutputTokens: tool.detailedEdit ? DETAILED_EDIT_OUTPUT_TOKENS : undefined,
+    minOutputTokens: modelMakesGifForTool(tool, toolModel)
+      ? ANIMATED_GIF_OUTPUT_TOKENS
+      : tool.detailedEdit
+        ? DETAILED_EDIT_OUTPUT_TOKENS
+        : undefined,
   });
   return { kind: "token", usd: detail.totalUsd, detail, outputPixels };
 };

@@ -1,4 +1,4 @@
-import { ToolParamsById } from "../../types";
+import { ToolDefinition, ToolParamsById } from "../../types";
 import { TOOLS } from "./tools-registry";
 
 const buildDefaults = (): ToolParamsById => {
@@ -47,4 +47,24 @@ export const mergeParamsWithDefaults = (existing?: ToolParamsById): ToolParamsBy
   });
 
   return merged;
+};
+
+/**
+ * A tool's parameters as a run sends them: an art-style parameter with no
+ * value takes the parameter's default, then the style picked in the app.
+ * Shared by the Go button (ImageTool's handleSubmit) and the model-eval hook
+ * `__bloomModelEvalRun`.
+ */
+export const fillArtStyleParams = (
+  tool: ToolDefinition,
+  params: Record<string, string>,
+  selectedArtStyleId: string | null | undefined,
+): Record<string, string> => {
+  const filled = { ...params };
+  tool.parameters.forEach((param) => {
+    if (param.type === "art-style") {
+      filled[param.name] = filled[param.name] ?? param.defaultValue ?? selectedArtStyleId ?? "";
+    }
+  });
+  return filled;
 };

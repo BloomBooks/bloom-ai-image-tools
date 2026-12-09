@@ -105,6 +105,12 @@ export interface ImageRequestPlan {
   requestedAspectRatio: string;
   /** Which fact the shape follows. */
   shapeSource: ShapeSource;
+  /**
+   * The request carries no shape and the model picks it: a model that makes
+   * the GIF itself, or an edit whose shape follows its image on a model that
+   * keeps the image's shape when sent none (ModelInfo.keepsSourceShape).
+   */
+  shapeLeftToModel: boolean;
   /** Where the pixel count came from. */
   sizeSource: SizeSource;
   /** Set when the output size was taken from the input (autoSizeFromInput). */
@@ -136,6 +142,17 @@ export const requestedShapeRule = (
   }
   return tool.editImage !== false ? MATCH_IMAGE_ASPECT_RATIO : MATCH_CONTAINER_ASPECT_RATIO;
 };
+
+/**
+ * Whether this run asks the model for a finished animated GIF: an
+ * "animated-gif" tool (Make GIF) on a model that returns one itself
+ * (ModelInfo.makesAnimatedGif). Every other model is asked for a sprite sheet,
+ * which the app cuts into frames.
+ */
+export const modelMakesGifForTool = (
+  tool: ToolDefinition,
+  toolModel: ModelInfo | null | undefined,
+): boolean => tool.derivedResultMode === "animated-gif" && Boolean(toolModel?.makesAnimatedGif);
 
 export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan => {
   const { tool, params, toolModel, requiresEditImage, targetImageResolution, hostTarget } = input;
@@ -189,7 +206,13 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
   const settledSizeToken = resolveSizeTokenValue(sizeParam, params?.size, slotTarget);
   let sizeSource: SizeSource = slotTarget ? slotTarget.sizeSource : sizeParam ? "tier" : "image";
 
-  if (tool.derivedResultMode === "animated-gif") {
+  const asksForGif = modelMakesGifForTool(tool, toolModel);
+  if (asksForGif) {
+    // A model that returns the GIF itself picks its own frame size; it is
+    // sent no shape and no size (928x928 in every measured run).
+    requestedAspectRatio = AUTO_ASPECT_RATIO;
+    shapeSource = "fixed";
+  } else if (tool.derivedResultMode === "animated-gif") {
     // The sheet's canvas shape follows the frame-count's grid layout
     // (16 portrait cells don't fit a 16:9 canvas, so 4x4 goes square).
     requestedAspectRatio = getGifSheetAspectRatio(parseGifFrameCount(params?.frameCount));
@@ -199,8 +222,8 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
   // Tools that decompose a page (break-comic) must not downscale it. Match
   // the output size + aspect ratio to the input so resolution is preserved
   // (a 3508px poster -> 4K), instead of falling back to a square 1K default.
-  let requestedSize = settledSizeToken ?? tool.hiddenSizeDefault;
-  if (!settledSizeToken && tool.hiddenSizeDefault) sizeSource = "tool";
+  let requestedSize = asksForGif ? undefined : (settledSizeToken ?? tool.hiddenSizeDefault);
+  if (!asksForGif && !settledSizeToken && tool.hiddenSizeDefault) sizeSource = "tool";
   let autoSizeResolution: PixelSize | undefined;
   const inputResolution = input.autoSizeResolution;
   if (tool.autoSizeFromInput && inputResolution?.width && inputResolution?.height) {
@@ -245,6 +268,10 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
       ? targetImageResolution
       : undefined);
 
+  const shapeLeftToModel =
+    asksForGif ||
+    (shapeSource === "image" && requiresEditImage && Boolean(toolModel?.keepsSourceShape));
+
   return {
     upscaleTarget,
     scaleUp,
@@ -253,6 +280,7 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
     requestedSize,
     requestedAspectRatio,
     shapeSource,
+    shapeLeftToModel,
     sizeSource,
     autoSizeResolution,
     targetDimensions,
@@ -317,7 +345,7 @@ export const describeShapeRequest = (
   plan: ImageRequestPlan,
   input: ImageRequestPlanInput,
 ): string | null => {
-  if (plan.shapeSource === "fixed") return null;
+  if (plan.shapeSource === "fixed" || plan.shapeLeftToModel) return null;
   if (modelTakesPixelSize(input.toolModel?.id)) return null;
   const matched =
     plan.shapeSource === "container"

@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resetImageToolsPersistence, setOpenRouterApiKey } from "./playwright_helpers";
 
-// Runs break-comic through the REAL UI with Gemini 3 Pro on the real poster,
+// Runs break-comic through the REAL UI with Nano Banana 3 on the real poster,
 // mirrors every "[break-comic]" console line to a log file (shared reality),
 // then KEEPS THE BROWSER OPEN at the end so the result can be inspected by eye.
 
@@ -34,7 +34,7 @@ test("watch break-comic end to end (browser stays open)", async ({ page }) => {
   await setOpenRouterApiKey(page, API_KEY);
 
   await page.getByRole("button", { name: /^Model:/i }).click();
-  await page.getByText("Gemini 3 Pro", { exact: false }).first().click();
+  await page.getByText("Nano Banana 3", { exact: false }).first().click();
   await page.getByRole("button", { name: /^OK$/ }).click();
 
   await page.getByRole("button", { name: "More" }).first().click();

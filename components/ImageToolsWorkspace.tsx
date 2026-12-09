@@ -22,7 +22,6 @@ import {
 } from "../types";
 import { ImageToolsBar } from "./ImageToolsBar";
 import { OpenRouterApiError, OPENROUTER_KEYS_URL } from "../services/openRouterService";
-import { BREAK_COMIC_MERGE_MARGIN_RATIO } from "../lib/breakComic";
 import { fetchOpenRouterKeyStatus, OpenRouterKeyStatus } from "../lib/openRouterKeyStatus";
 import { CREATE_IMAGE_TOOL_ID, resolveStoredToolId, TOOLS } from "./tools/tools-registry";
 import { theme } from "../themes";
@@ -95,6 +94,7 @@ import {
   getImageDimensions,
   getMimeTypeFromUrl,
   prepareImageBlob,
+  createUploadedImageRecord,
 } from "../lib/imageUtils";
 import {
   detectImageKind,
@@ -111,13 +111,8 @@ import {
 } from "../lib/toolHelpers";
 import { formatCreditsValue } from "../lib/formatters";
 import { ImageSourceSummary } from "../lib/imageSourceSummary";
-import {
-  captionLeadingNumber,
-  parseCaptionArray,
-  stripLeadingTitle,
-} from "../lib/captionExtraction";
-import { createAnimatedGif } from "../lib/animatedGif";
-import { extractDerivedImageItems } from "../lib/toolDerivedResults";
+import { deriveToolRunOutput, toolRunSplitsResult } from "../lib/toolRunOutput";
+import { canRunModelEval, runModelEvalCase, type ModelEvalRunContext } from "../lib/modelEvalRun";
 import {
   hashString,
   normalizeGenerationTiming,
@@ -135,7 +130,6 @@ import {
   resolveBatchRetryDelaysMs,
   runBatchPool,
 } from "../lib/batchPool";
-import { parseGifEnding, parseGifFrameCount } from "../lib/gifAnimationPrompt";
 import {
   addItemToStrip,
   createDefaultThumbnailStripsSnapshot,
@@ -2825,9 +2819,7 @@ function ImageToolsWorkspaceInner({
       // single image fetch get phases: break-comic redraws the sheet, then
       // transcribes captions, then splits it; other split-image tools generate
       // a sheet then split it. setPhase is a no-op for single-phase tools.
-      const willSplitDerived =
-        tool.derivedResultMode === "split-images" &&
-        (tool.id !== "extract_cast_of_characters" || params.splitIntoSeparateFiles === "true");
+      const willSplitDerived = toolRunSplitsResult(tool, params);
       const phaseLabels: string[] = isBreakComic
         ? ["Editing to remove background", "Transcribing captions", "Splitting into images"]
         : willSplitDerived
@@ -2891,7 +2883,6 @@ function ImageToolsWorkspaceInner({
       }
 
       const {
-        processedImageData,
         processedImages,
         cost,
         model,
@@ -3021,302 +3012,158 @@ function ImageToolsWorkspaceInner({
         }));
       };
 
-      if (tool.derivedResultMode) {
-        const shouldSplitDerivedItems =
-          tool.id !== "extract_cast_of_characters" || params.splitIntoSeparateFiles === "true";
+      // Final phase of a run that splits: cutting the sheet into images. A
+      // no-op for a run with a single phase.
+      if (willSplitDerived) {
+        setPhase(phaseLabels.length - 1);
+      }
+      const output = await deriveToolRunOutput({
+        tool,
+        params,
+        processedImages,
+        generationText,
+        signal: abortController.signal,
+      });
+      durationMs += output.extraDurationMs;
+      // Results are about to be written to history; bail if cancelled during
+      // the (uninterruptible) split or GIF encoding above.
+      throwIfCancelled();
 
-        if (!shouldSplitDerivedItems) {
-          throwIfCancelled();
-          const newItem = await createHistoryItem(
-            processedImageData,
-            constrainedReferences[0]?.id || null,
+      const parentId = constrainedReferences[0]?.id || null;
+
+      if (output.kind === "single" && tool.derivedResultMode) {
+        // A derived-result tool that did not split (Extract Cast with its split
+        // box unticked): the one image joins the Characters strip.
+        const newItem = await createHistoryItem(output.imageData, parentId);
+        appendHistoryEntry(newItem);
+        setThumbnailStrips((prev) => {
+          const nextCharacterIds = [
+            ...(prev.itemIdsByStrip.characters || []).filter((id) => id !== newItem.id),
+            newItem.id,
+          ];
+          const next = replaceStripItems(prev, "characters", nextCharacterIds);
+          return setActiveStrip(next, "characters");
+        });
+
+        if (progressStartedAt > 0) {
+          const observedDurationMs = Math.max(1, getNowMs() - progressStartedAt);
+          setGenerationTiming((prev) =>
+            updateGenerationTiming(prev, promptDurationKey, toolDurationKey, observedDurationMs),
           );
-          appendHistoryEntry(newItem);
+        }
+
+        setGenerationProgress(null);
+        setState((prev) => ({
+          ...prev,
+          rightPanelImageId: newItem.id,
+          isProcessing: false,
+        }));
+        return;
+      }
+
+      if (output.kind === "split") {
+        const sheetItem = output.sheet
+          ? await createHistoryItem(
+              output.sheet.imageData,
+              parentId,
+              output.sheet.caption ? { caption: output.sheet.caption } : undefined,
+            )
+          : null;
+        if (sheetItem) {
+          console.log("[break-comic] sheet resolution", sheetItem.resolution);
+        }
+
+        const createdPieces: ImageRecord[] = [];
+        for (const piece of output.pieces) {
+          // Pieces persist to disk one at a time; stop before committing any to
+          // history if the user cancelled mid-loop. (Nothing is appended to
+          // history/strips until after this loop, so throwing here yields no
+          // visible result.)
+          throwIfCancelled();
+          const extraFields: Partial<ImageRecord> = {};
+          if (piece.zeroCost) {
+            extraFields.cost = 0;
+          }
+          if (piece.caption) {
+            extraFields.caption = piece.caption;
+          }
+          createdPieces.push(
+            await createHistoryItem(
+              piece.imageData,
+              parentId,
+              Object.keys(extraFields).length ? extraFields : undefined,
+            ),
+          );
+        }
+
+        // Enter every created record into history AND the history strip in
+        // ONE synchronous block. The orphan-cleanup effect deletes history
+        // entries that no strip references, and effects can run between the
+        // awaits above — so an item appended to history while still awaiting
+        // its siblings would be pruned before the strip insert below ever
+        // ran (the pieces "vanished" after a successful generation).
+        //
+        // Strip order: caption order (piece 1 on the left, see
+        // deriveToolRunOutput). appendHistoryEntry prepends each item at
+        // index 0, so adding them one-by-one would reverse the batch; insert
+        // the block back-to-front so the first piece ends up leftmost.
+        const batchItems = [...(sheetItem ? [sheetItem] : []), ...createdPieces];
+        batchItems.forEach((item) => appendHistoryEntry(item, { skipHistoryStrip: true }));
+        setThumbnailStrips((prev) => {
+          let next = prev;
+          for (let i = batchItems.length - 1; i >= 0; i -= 1) {
+            next = addItemToStrip(next, "history", batchItems[i].id, 0);
+          }
+          return next;
+        });
+
+        if (tool.captionsFromTextChannel) {
+          console.log("[break-comic] PIECES CREATED", {
+            totalPieces: createdPieces.length,
+            piecesWithCaption: createdPieces.filter(
+              (piece) => piece.caption && piece.caption.trim().length > 0,
+            ).length,
+            sheetHasCaption: Boolean(sheetItem?.caption && sheetItem.caption.trim().length > 0),
+          });
+        }
+
+        if (tool.id === "extract_cast_of_characters") {
+          const characterStripIds = [
+            ...(sheetItem ? [sheetItem.id] : []),
+            ...createdPieces.map((item) => item.id),
+          ];
           setThumbnailStrips((prev) => {
             const nextCharacterIds = [
-              ...(prev.itemIdsByStrip.characters || []).filter((id) => id !== newItem.id),
-              newItem.id,
+              ...(prev.itemIdsByStrip.characters || []).filter(
+                (id) => !characterStripIds.includes(id),
+              ),
+              ...characterStripIds,
             ];
             const next = replaceStripItems(prev, "characters", nextCharacterIds);
             return setActiveStrip(next, "characters");
           });
+        }
 
-          if (progressStartedAt > 0) {
-            const observedDurationMs = Math.max(1, getNowMs() - progressStartedAt);
-            setGenerationTiming((prev) =>
-              updateGenerationTiming(prev, promptDurationKey, toolDurationKey, observedDurationMs),
-            );
-          }
-
-          setGenerationProgress(null);
+        finalizeDerivedItems(batchItems, { showAsCollection: true });
+        if (output.mismatchedCaptionCount !== null) {
+          // The split count and the transcribed caption count disagree, so the
+          // text could not be paired with the pieces.
+          const pieceCount = output.pieces.length;
           setState((prev) => ({
             ...prev,
-            rightPanelImageId: newItem.id,
-            isProcessing: false,
+            error: `Heads up: this page split into ${pieceCount} image${
+              pieceCount === 1 ? "" : "s"
+            } but ${output.mismatchedCaptionCount} captions were found, so the text could not be matched to individual images automatically. The full text is on the combined sheet — please check the image/text pairings carefully.`,
           }));
-          return;
         }
+        return;
+      }
 
-        // Final phase: split the generated sheet into individual images.
-        setPhase(phaseLabels.length - 1);
-
-        // Captions arrive in the generation's text channel as a JSON array, one
-        // per panel in reading order. Parse them first so we can tell the
-        // splitter exactly how many pieces to produce (the AI grid's connectivity
-        // varies run to run, so we merge over-split fragments down to this count).
-        const parsedCaptions = tool.captionsFromTextChannel
-          ? parseCaptionArray(generationText)
+      if (output.kind === "gif") {
+        const gifItem = await createHistoryItem(output.gifImageData, parentId);
+        const gifSheetItem = output.sheetImageData
+          ? await createHistoryItem(output.sheetImageData, parentId)
           : null;
-
-        // The transcriber sometimes returns the page's title/heading as the
-        // first entry, ahead of the numbered panel captions. Drop it so the
-        // per-panel count and index-pairing line up with the actual panels (the
-        // full list, title included, still rides on the kept sheet below).
-        const panelCaptions = parsedCaptions ? stripLeadingTitle(parsedCaptions) : null;
-
-        // If the model already returned several images (e.g. Gemini 3 Pro emits
-        // one image per panel instead of a single grid), use those directly as
-        // the pieces. Otherwise split the single returned sheet ourselves.
-        const modelReturnedMultipleImages = processedImages.length > 1;
-        let imageDataItems: string[];
-        if (modelReturnedMultipleImages) {
-          imageDataItems = processedImages;
-          console.log("[break-comic] using model's returned images as pieces (no split)", {
-            toolId: tool.id,
-            pieceCount: imageDataItems.length,
-          });
-        } else {
-          const derivedItemsResult = await extractDerivedImageItems(processedImageData, {
-            signal: abortController.signal,
-            preferSeparatedSubjects: tool.id === "extract_cast_of_characters",
-            preferComponents: tool.splitByComponents,
-            // Small margin so adjacent panels stay separate: over-splitting is
-            // recoverable (mergeNearestUntil collapses fragments down to the
-            // known panel count) but under-splitting two fused panels usually
-            // is not. See BREAK_COMIC_MERGE_MARGIN_RATIO. (Was 0.006, which
-            // fused close panels.)
-            componentMergeMarginRatio: tool.splitByComponents
-              ? BREAK_COMIC_MERGE_MARGIN_RATIO
-              : undefined,
-            targetPieceCount: tool.splitByComponents
-              ? (panelCaptions?.length ?? undefined)
-              : undefined,
-            // Break-comic asks the generator to draw magenta frames; when present
-            // they drive the split directly (falls back to whitespace inference
-            // if the generator didn't draw usable frames).
-            detectColoredFrames: tool.splitByComponents,
-            // Animation sheets are cut along the uniform grid the prompt
-            // mandated, keeping each full cell so the subject stays registered
-            // frame to frame.
-            uniformGridFrameCount:
-              tool.derivedResultMode === "animated-gif"
-                ? parseGifFrameCount(params.frameCount)
-                : undefined,
-          });
-          durationMs += derivedItemsResult.durationMs;
-          imageDataItems = derivedItemsResult.imageDataItems;
-          console.log("[ExtractCast/debug] extractDerivedImageItems result", {
-            toolId: tool.id,
-            itemCount: imageDataItems.length,
-          });
-        }
-
-        // Pieces are about to be written to history; bail if cancelled during
-        // the (uninterruptible) split/segmentation above.
-        throwIfCancelled();
-
-        const parentId = constrainedReferences[0]?.id || null;
-
-        if (tool.derivedResultMode === "split-images") {
-          const createdPieces: ImageRecord[] = [];
-          let sheetItem: ImageRecord | null = null;
-
-          const pieceCount = imageDataItems.length;
-
-          if (tool.captionsFromTextChannel) {
-            console.log("[break-comic] CAPTION DIAGNOSIS", {
-              modelUsed: model,
-              textChannelReturned: Boolean(generationText),
-              textChannelLength: generationText?.length ?? 0,
-              textChannelPreview: generationText ? generationText.slice(0, 400) : null,
-              parsedCaptionCount: parsedCaptions?.length ?? null,
-              titleStripped: (parsedCaptions?.length ?? 0) !== (panelCaptions?.length ?? 0),
-              panelCaptionCount: panelCaptions?.length ?? null,
-              panelCaptionPreviews: panelCaptions?.map((c) => c.slice(0, 45)) ?? null,
-              pieceCountFromSplit: pieceCount,
-              countsMatch: panelCaptions?.length === pieceCount,
-              splitByComponents: Boolean(tool.splitByComponents),
-              modelReturnedMultipleImages,
-            });
-          }
-
-          // Attach per piece ONLY when the counts match — otherwise the split
-          // and the caption list disagree and index-pairing would attach text
-          // to the wrong picture. When they don't match we still keep the full
-          // text on the sheet (below) so it is never lost.
-          let pieceCaptions: string[] = [];
-          let captionPieceMismatch = false;
-          if (panelCaptions && panelCaptions.length === pieceCount) {
-            pieceCaptions = panelCaptions;
-            console.log("[break-comic] captions from text channel", {
-              pieces: pieceCount,
-              withText: panelCaptions.filter((caption) => caption.trim().length > 0).length,
-            });
-          } else if (tool.captionsFromTextChannel && panelCaptions && panelCaptions.length > 0) {
-            // The split count and the transcribed caption count disagree, so we
-            // can't trust index-pairing. Keep the full text on the sheet (below)
-            // and warn the user to check the pairings themselves.
-            captionPieceMismatch = true;
-            console.warn("[break-comic] caption/piece count mismatch — text kept on sheet only", {
-              pieces: pieceCount,
-              captions: panelCaptions.length,
-            });
-          }
-
-          if (tool.keepDerivedSourceSheet && !modelReturnedMultipleImages) {
-            // Keep the unsplit grid sheet (it carries the real generation cost
-            // and appears alongside the pieces / in the Characters strip). Carry
-            // the whole caption list on it so the text is recoverable even if
-            // per-piece alignment failed. When the model returned separate
-            // images there is no single grid sheet to keep.
-            const sheetCaption =
-              parsedCaptions && parsedCaptions.length ? parsedCaptions.join("\n\n") : null;
-            sheetItem = await createHistoryItem(
-              processedImageData,
-              parentId,
-              sheetCaption ? { caption: sheetCaption } : undefined,
-            );
-            console.log("[break-comic] sheet resolution", sheetItem.resolution);
-          }
-
-          for (let index = 0; index < imageDataItems.length; index += 1) {
-            // Pieces persist to disk one at a time; stop before committing any to
-            // history if the user cancelled mid-loop. (Nothing is appended to
-            // history/strips until after this loop, so throwing here yields no
-            // visible result.)
-            throwIfCancelled();
-            const pieceImage = imageDataItems[index];
-            const caption = pieceCaptions[index]?.trim() || null;
-            const extraFields: Partial<ImageRecord> = {};
-            // Avoid double-charging. When the model returned separate images,
-            // the whole generation cost lands on the first piece and the rest
-            // are zeroed. When we split a single grid sheet (which carries the
-            // cost) every piece is zeroed.
-            const zeroPieceCost = modelReturnedMultipleImages
-              ? index > 0
-              : tool.keepDerivedSourceSheet;
-            if (zeroPieceCost) {
-              extraFields.cost = 0;
-            }
-            if (caption) {
-              extraFields.caption = caption;
-            }
-            const pieceItem = await createHistoryItem(
-              pieceImage,
-              parentId,
-              Object.keys(extraFields).length ? extraFields : undefined,
-            );
-            createdPieces.push(pieceItem);
-          }
-
-          // Order the pieces by the panel number in their caption ("1.", "2.",
-          // …) when present, so the strip reads 1→N even if the page laid the
-          // panels out in a different physical order (e.g. panel 10 sits before
-          // 8 and 9). Stable: pieces without a number keep their reading-order
-          // position, sorted after the numbered ones.
-          if (tool.captionsFromTextChannel) {
-            const ordered = createdPieces
-              .map((piece, index) => ({
-                piece,
-                index,
-                number: captionLeadingNumber(piece.caption),
-              }))
-              .sort((a, b) => {
-                const aNumber = a.number ?? Number.POSITIVE_INFINITY;
-                const bNumber = b.number ?? Number.POSITIVE_INFINITY;
-                return aNumber !== bNumber ? aNumber - bNumber : a.index - b.index;
-              })
-              .map((entry) => entry.piece);
-            createdPieces.splice(0, createdPieces.length, ...ordered);
-          }
-
-          // Enter every created record into history AND the history strip in
-          // ONE synchronous block. The orphan-cleanup effect deletes history
-          // entries that no strip references, and effects can run between the
-          // awaits above — so an item appended to history while still awaiting
-          // its siblings would be pruned before the strip insert below ever
-          // ran (the pieces "vanished" after a successful generation).
-          //
-          // Strip order: caption order (piece 1 on the left, see sort above).
-          // appendHistoryEntry prepends each item at index 0, so adding them
-          // one-by-one would reverse the batch; insert the block back-to-front
-          // so the first piece ends up leftmost.
-          const batchItems = [...(sheetItem ? [sheetItem] : []), ...createdPieces];
-          batchItems.forEach((item) => appendHistoryEntry(item, { skipHistoryStrip: true }));
-          setThumbnailStrips((prev) => {
-            let next = prev;
-            for (let i = batchItems.length - 1; i >= 0; i -= 1) {
-              next = addItemToStrip(next, "history", batchItems[i].id, 0);
-            }
-            return next;
-          });
-
-          if (tool.captionsFromTextChannel) {
-            console.log("[break-comic] PIECES CREATED", {
-              totalPieces: createdPieces.length,
-              piecesWithCaption: createdPieces.filter(
-                (piece) => piece.caption && piece.caption.trim().length > 0,
-              ).length,
-              sheetHasCaption: Boolean(sheetItem?.caption && sheetItem.caption.trim().length > 0),
-            });
-          }
-
-          if (tool.id === "extract_cast_of_characters") {
-            const characterStripIds = [
-              ...(sheetItem ? [sheetItem.id] : []),
-              ...createdPieces.map((item) => item.id),
-            ];
-            setThumbnailStrips((prev) => {
-              const nextCharacterIds = [
-                ...(prev.itemIdsByStrip.characters || []).filter(
-                  (id) => !characterStripIds.includes(id),
-                ),
-                ...characterStripIds,
-              ];
-              const next = replaceStripItems(prev, "characters", nextCharacterIds);
-              return setActiveStrip(next, "characters");
-            });
-          }
-
-          const resultItems = sheetItem ? [sheetItem, ...createdPieces] : createdPieces;
-          finalizeDerivedItems(resultItems, { showAsCollection: true });
-          if (captionPieceMismatch) {
-            setState((prev) => ({
-              ...prev,
-              error: `Heads up: this page split into ${pieceCount} image${
-                pieceCount === 1 ? "" : "s"
-              } but ${panelCaptions?.length ?? 0} captions were found, so the text could not be matched to individual images automatically. The full text is on the combined sheet — please check the image/text pairings carefully.`,
-            }));
-          }
-          return;
-        }
-
-        const gifImageData = await createAnimatedGif(imageDataItems, {
-          delayMs: 140,
-          repeat: 0,
-          // One-way actions hold their end state before the repeat wraps
-          // around, so the restart doesn't read as an abrupt strobe.
-          finalDelayMs: parseGifEnding(params.ending) === "one-way" ? 1200 : undefined,
-        });
-        throwIfCancelled();
-        const gifItem = await createHistoryItem(gifImageData, parentId);
-        // Keep the raw sprite sheet next to the GIF so a bad animation can be
-        // diagnosed at a glance (badly drawn vs badly cut). Skipped when the
-        // model returned per-frame images — there is no single sheet then.
-        const gifSheetItem =
-          tool.keepDerivedSourceSheet && !modelReturnedMultipleImages
-            ? await createHistoryItem(processedImageData, parentId)
-            : null;
         // One synchronous block, GIF appended last so it lands leftmost in the
         // strip (see the orphan-cleanup note above for why nothing may be
         // appended between awaits).
@@ -3328,8 +3175,7 @@ function ImageToolsWorkspaceInner({
         return;
       }
 
-      throwIfCancelled();
-      const newItem = await createHistoryItem(processedImageData);
+      const newItem = await createHistoryItem(output.imageData);
 
       if (progressStartedAt > 0) {
         const observedDurationMs = Math.max(1, getNowMs() - progressStartedAt);
@@ -3738,6 +3584,43 @@ function ImageToolsWorkspaceInner({
     }
   };
 
+  // Test hook `window.__bloomModelEvalRun` (lib/modelEvalRun.ts), only where
+  // the Local Dummy model is offered (canRunModelEval). It reads the app's key and per-tool settings as they
+  // are when it is called.
+  const modelEvalContextRef = useRef<ModelEvalRunContext | null>(null);
+  useEffect(() => {
+    modelEvalContextRef.current = {
+      apiKey: effectiveApiKey,
+      useEnvDefaultModelId: Boolean(envApiKey && !apiKey),
+      reasoningByTool,
+      qualityByTool,
+      selectedArtStyleId,
+      generationTiming,
+    };
+  }, [
+    effectiveApiKey,
+    envApiKey,
+    apiKey,
+    reasoningByTool,
+    qualityByTool,
+    selectedArtStyleId,
+    generationTiming,
+  ]);
+  useEffect(() => {
+    if (!canRunModelEval()) return;
+    window.__bloomModelEvalRun = (request) => {
+      if (!canRunModelEval()) {
+        return Promise.reject(new Error("The host has turned developer tools off."));
+      }
+      const context = modelEvalContextRef.current;
+      if (!context) return Promise.reject(new Error("The workspace has not rendered yet."));
+      return runModelEvalCase(request, context);
+    };
+    return () => {
+      delete window.__bloomModelEvalRun;
+    };
+  }, []);
+
   const handleParamChange = useCallback((toolId: string, paramName: string, value: string) => {
     // The Image Kind choice stops being a guess the moment the user sets it,
     // and from then on it covers every image a batch runs over.
@@ -3757,24 +3640,7 @@ function ImageToolsWorkspaceInner({
   const handleUpload = useCallback(
     async (file: File, targetPanel: "target" | "right") => {
       try {
-        const { dataUrl, dimensions, mimeType } = await prepareImageBlob(file);
-        let newItem: ImageRecord = {
-          id: uuid(),
-          parentId: null,
-          incomingSlotId: undefined,
-          imageData: dataUrl,
-          toolId: "original",
-          parameters: {},
-          sourceStyleId: null,
-          durationMs: 0,
-          cost: 0,
-          model: "",
-          timestamp: Date.now(),
-          promptUsed: "Original Upload",
-          resolution: dimensions,
-          isStarred: false,
-          sourceMime: mimeType,
-        };
+        let newItem = createUploadedImageRecord(await prepareImageBlob(file), uuid());
 
         if (fsBinding) {
           newItem = await persistHistoryImage(newItem);
@@ -3823,23 +3689,7 @@ function ImageToolsWorkspaceInner({
   const handleAddCharacterImage = useCallback(
     async (file: File) => {
       try {
-        const { dataUrl, dimensions, mimeType } = await prepareImageBlob(file);
-        let newItem: ImageRecord = {
-          id: uuid(),
-          parentId: null,
-          imageData: dataUrl,
-          toolId: "original",
-          parameters: {},
-          sourceStyleId: null,
-          durationMs: 0,
-          cost: 0,
-          model: "",
-          timestamp: Date.now(),
-          promptUsed: "Original Upload",
-          resolution: dimensions,
-          isStarred: false,
-          sourceMime: mimeType,
-        };
+        let newItem = createUploadedImageRecord(await prepareImageBlob(file), uuid());
 
         if (fsBinding) {
           newItem = await persistHistoryImage(newItem);
@@ -3900,25 +3750,7 @@ function ImageToolsWorkspaceInner({
       if (max === 0) return;
 
       try {
-        const { dataUrl, dimensions, mimeType } = await prepareImageBlob(file);
-
-        let newItem: ImageRecord = {
-          id: uuid(),
-          parentId: null,
-          incomingSlotId: undefined,
-          imageData: dataUrl,
-          toolId: "original",
-          parameters: {},
-          sourceStyleId: null,
-          durationMs: 0,
-          cost: 0,
-          model: "",
-          timestamp: Date.now(),
-          promptUsed: "Original Upload",
-          resolution: dimensions,
-          isStarred: false,
-          sourceMime: mimeType,
-        };
+        let newItem = createUploadedImageRecord(await prepareImageBlob(file), uuid());
 
         if (fsBinding) {
           newItem = await persistHistoryImage(newItem);

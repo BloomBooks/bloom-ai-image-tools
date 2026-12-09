@@ -14,13 +14,15 @@ import {
   requestedShapeRule,
   type ImageRequestPlanInput,
 } from "../imageRequestPlan";
-import { getModelInfoById } from "../modelsCatalog";
+import { getModelInfoById, resolveImageSizeRequest } from "../modelsCatalog";
 import { SIZE_TIER_TOKENS } from "../slotTarget";
 import { toolRequiresEditImage } from "../toolHelpers";
 import { resolveAutoTarget } from "../upscale";
 
 const SUNBURST = getModelInfoById("openai/gpt-image-2.5-sunburst");
-const NANO_BANANA_2_1 = getModelInfoById("google/gemini-nano-banana-2.1");
+type PixelSizeLike = { width: number; height: number };
+const NANO_BANANA_3 = getModelInfoById("google/gemini-nano-banana-3");
+const SUNBURST_2_6 = getModelInfoById("openai/gpt-image-2.6-sunburst");
 
 const getTool = (id: string): ToolDefinition => {
   // ALL_TOOLS, not TOOLS: a test may name a tool that is switched off (see
@@ -61,17 +63,17 @@ const planFor = (
 describe("requestedShapeRule", () => {
   it("keeps a rule and a ratio the model offers", () => {
     const tool = getTool("generate_image");
-    expect(
-      requestedShapeRule(tool, { aspectRatio: MATCH_IMAGE_ASPECT_RATIO }, NANO_BANANA_2_1),
-    ).toBe(MATCH_IMAGE_ASPECT_RATIO);
-    expect(requestedShapeRule(tool, { aspectRatio: "16:9" }, NANO_BANANA_2_1)).toBe("16:9");
+    expect(requestedShapeRule(tool, { aspectRatio: MATCH_IMAGE_ASPECT_RATIO }, NANO_BANANA_3)).toBe(
+      MATCH_IMAGE_ASPECT_RATIO,
+    );
+    expect(requestedShapeRule(tool, { aspectRatio: "16:9" }, NANO_BANANA_3)).toBe("16:9");
   });
 
   it("falls back to the tool's rule for a stored ratio the model does not offer", () => {
     // Picked under a model with a wider menu; this model's Shape menu shows
     // the rule instead, so the run follows the rule too.
     const unsupported = { aspectRatio: "16:9" };
-    const narrowModel = { ...NANO_BANANA_2_1!, supportedAspectRatios: ["1:1", "3:2", "2:3"] };
+    const narrowModel = { ...NANO_BANANA_3!, supportedAspectRatios: ["1:1", "3:2", "2:3"] };
     expect(requestedShapeRule(getTool("generate_image"), unsupported, narrowModel)).toBe(
       MATCH_CONTAINER_ASPECT_RATIO,
     );
@@ -176,21 +178,27 @@ describe("planImageRequest", () => {
     const pixel = planFor("generate_image", { hostTarget: container });
     expect(describeShapeRequest(pixel.plan, pixel.input)).toBeNull();
     // A ratio model is sent the nearest named ratio, and the caption says so.
-    const ratio = planFor("generate_image", { hostTarget: container, toolModel: NANO_BANANA_2_1 });
+    const ratio = planFor("generate_image", { hostTarget: container, toolModel: NANO_BANANA_3 });
     expect(describeShapeRequest(ratio.plan, ratio.input)).toBe("nearest: 16:9");
     const image = planFor("remove_object", {
       targetImageResolution: { width: 1024, height: 819 },
-      toolModel: NANO_BANANA_2_1,
+      toolModel: { ...NANO_BANANA_3!, keepsSourceShape: false },
     });
     expect(describeShapeRequest(image.plan, image.input)).toBe("nearest: 5:4");
+    // Nano Banana 3 keeps an edit's own shape when sent no ratio, so none is named.
+    const kept = planFor("remove_object", {
+      targetImageResolution: { width: 1024, height: 819 },
+      toolModel: NANO_BANANA_3,
+    });
+    expect(describeShapeRequest(kept.plan, kept.input)).toBeNull();
     // A fixed ratio is its own name.
     const fixed = planFor("generate_image", {
       params: { aspectRatio: "3:2" },
-      toolModel: NANO_BANANA_2_1,
+      toolModel: NANO_BANANA_3,
     });
     expect(describeShapeRequest(fixed.plan, fixed.input)).toBeNull();
     // An edit whose image has not loaded has nothing to say yet.
-    const unknown = planFor("remove_object", { toolModel: NANO_BANANA_2_1 });
+    const unknown = planFor("remove_object", { toolModel: NANO_BANANA_3 });
     expect(describeShapeRequest(unknown.plan, unknown.input)).toBeNull();
   });
 
@@ -238,9 +246,45 @@ describe("planImageRequest", () => {
     expect(plan.requestedAspectRatio).toBe("1:1");
   });
 
+  it("leaves an edit's shape to a model that keeps its image's shape", () => {
+    const page = { width: 2000, height: 1000 };
+    const edit = (toolModel: typeof NANO_BANANA_3, hostTarget: PixelSizeLike | null = null) =>
+      planFor("remove_object", { toolModel, targetImageResolution: page, hostTarget }).plan;
+    expect(edit(NANO_BANANA_3).shapeLeftToModel).toBe(true);
+    // Inside Bloom an edit's shape still follows its image.
+    expect(edit(NANO_BANANA_3, { width: 1466, height: 733 }).shapeLeftToModel).toBe(true);
+    // Sunburst is sent the image's exact pixels instead.
+    expect(edit(SUNBURST).shapeLeftToModel).toBe(false);
+    // A new picture has no image whose shape could be kept.
+    expect(
+      planFor("generate_image", { toolModel: NANO_BANANA_3, params: { aspectRatio: "16:9" } }).plan
+        .shapeLeftToModel,
+    ).toBe(false);
+  });
+
+  it("sends no shape and no size when the model makes the GIF itself", () => {
+    const { plan, input } = planFor("make_gif", {
+      toolModel: SUNBURST_2_6,
+      params: { frameCount: "16" },
+    });
+    expect(plan.requestedAspectRatio).toBe(AUTO_ASPECT_RATIO);
+    expect(plan.requestedSize).toBeUndefined();
+    expect(plan.targetDimensions).toBeUndefined();
+    expect(
+      resolveImageSizeRequest(SUNBURST_2_6?.id, "1K", { aspectRatio: plan.requestedAspectRatio }),
+    ).toBeNull();
+    expect(input.toolModel?.makesAnimatedGif).toBe(true);
+  });
+
+  it("still asks Nano Banana 3 for a sheet of the frame count's shape", () => {
+    const { plan } = planFor("make_gif", { toolModel: NANO_BANANA_3, params: { frameCount: "8" } });
+    expect(plan.requestedAspectRatio).toBe("16:9");
+    expect(plan.requestedSize).toBe("2k");
+  });
+
   it("predicts no pixels for a model that takes a tier token instead", () => {
     const { plan, input } = planFor("generate_image", {
-      toolModel: NANO_BANANA_2_1,
+      toolModel: NANO_BANANA_3,
       params: { aspectRatio: "16:9" },
     });
     expect(predictOutputPixels(plan, input)).toBeNull();

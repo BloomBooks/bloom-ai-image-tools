@@ -1,3 +1,5 @@
+import type { ImageRecord } from "../types";
+
 export type ImageDimensions = {
   width: number;
   height: number;
@@ -156,3 +158,29 @@ export const prepareImageBlob = async (blob: Blob): Promise<PreparedImageBlob> =
   const dimensions = await getImageDimensions(dataUrl);
   return { dataUrl, mimeType, dimensions };
 };
+
+/**
+ * The history record for an image the user brought in (upload, paste, drop),
+ * stored as it came. The model-eval hook (lib/modelEvalRun.ts) makes its input
+ * images with this too, so they reach the tool the way uploads do.
+ */
+export const createUploadedImageRecord = (
+  { dataUrl, dimensions, mimeType }: PreparedImageBlob,
+  id: string,
+): ImageRecord => ({
+  id,
+  parentId: null,
+  incomingSlotId: undefined,
+  imageData: dataUrl,
+  toolId: "original",
+  parameters: {},
+  sourceStyleId: null,
+  durationMs: 0,
+  cost: 0,
+  model: "",
+  timestamp: Date.now(),
+  promptUsed: "Original Upload",
+  resolution: dimensions,
+  isStarred: false,
+  sourceMime: mimeType,
+});

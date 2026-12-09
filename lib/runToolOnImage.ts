@@ -11,6 +11,7 @@ import {
   generateText,
   ImageConfig,
   type EditImageOptions,
+  type OpenRouterResponseRecord,
 } from "../services/openRouterService";
 import { BREAK_COMIC_CAPTIONS_PROMPT, BREAK_COMIC_TEXT_MODEL } from "./breakComic";
 import { canUseLocalDummyModelWithoutApiKey } from "./localModels";
@@ -18,14 +19,20 @@ import { resolveToolQuality, resolveToolReasoningLevel } from "./modelsCatalog";
 import { removeBackgroundFromImage } from "./backgroundRemoval";
 import { applyPostProcessingPipeline } from "./postProcessing";
 import { shrinkReferenceImage } from "./imageProcessing";
-import { getAspectRatioPromptHint, resolveAspectRatioValue } from "./aspectRatios";
+import {
+  AUTO_ASPECT_RATIO,
+  getAspectRatioPromptHint,
+  resolveAspectRatioValue,
+} from "./aspectRatios";
 import { ensureDataUrl, getImageDimensions } from "./imageUtils";
 import { estimateImageRunCostUsd } from "./imageCostEstimate";
 import {
   type ImageRequestPlanInput,
+  modelMakesGifForTool,
   planImageRequest,
   predictOutputPixels,
 } from "./imageRequestPlan";
+import { MODEL_MAKES_GIF_PARAM } from "./gifAnimationPrompt";
 import {
   formatUpscaleDimensions,
   LETTERBOX_INSTRUCTION_PARAM,
@@ -94,6 +101,8 @@ export interface RunToolOnImageArgs {
   onProgressStart: (estimatedDurationMs: number) => void;
   /** Called to advance the loading overlay's phase label; a no-op for single-phase tools. */
   onPhase: (index: number) => void;
+  /** Told about every OpenRouter response the run receives, its caption call included. */
+  onOpenRouterResponse?: (record: OpenRouterResponseRecord) => void;
 }
 
 export interface RunToolOnImageResult {
@@ -151,6 +160,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     signal,
     onProgressStart,
     onPhase,
+    onOpenRouterResponse,
   } = args;
 
   const targetImageResolution =
@@ -220,9 +230,13 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
           !imageKindFromUser && targetImageData ? await detectImageKind(targetImageData) : null,
       })
     : null;
-  const paramsForPrompt = resolvedImageKind
+  const asksForGif = modelMakesGifForTool(tool, toolModel);
+  const paramsWithImageKind = resolvedImageKind
     ? { ...paramsWithSize, [RESOLVED_IMAGE_KIND_PARAM]: resolvedImageKind }
     : paramsWithSize;
+  const paramsForPrompt = asksForGif
+    ? { ...paramsWithImageKind, [MODEL_MAKES_GIF_PARAM]: "true" }
+    : paramsWithImageKind;
   // A letterboxed Scale Up asks for the canvas and says how to fill it; the
   // pixel sentence would contradict that, so it is left out.
   const letterbox = plan.scaleUp?.letterbox ?? null;
@@ -246,13 +260,17 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
       : basePrompt;
 
   const usesLocalBackgroundRemoval = tool.id === "remove_background";
-  const prompt = usesLocalBackgroundRemoval
-    ? promptWithoutAspectRatio
-    : `${promptWithoutAspectRatio}\n\n${getAspectRatioPromptHint(
-        requestedAspectRatio,
-        autoSizeResolution ?? targetImageResolution,
-        toolModel?.supportedAspectRatios,
-      )}`;
+  // An edit that keeps its image's shape gets no shape sentence: the nearest
+  // listed ratio would name a shape that the picture is not.
+  const keepsImageShape = plan.shapeLeftToModel && !asksForGif;
+  const prompt =
+    usesLocalBackgroundRemoval || keepsImageShape
+      ? promptWithoutAspectRatio
+      : `${promptWithoutAspectRatio}\n\n${getAspectRatioPromptHint(
+          requestedAspectRatio,
+          autoSizeResolution ?? targetImageResolution,
+          toolModel?.supportedAspectRatios,
+        )}`;
   const modelTimingKey = usesLocalBackgroundRemoval
     ? "local-background-removal"
     : useEnvDefaultModelId
@@ -329,11 +347,17 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
 
   // Build image configuration from tool parameters.
   const imageConfig: ImageConfig = {
-    aspectRatio: resolveAspectRatioValue(
-      requestedAspectRatio,
-      autoSizeResolution ?? targetImageResolution,
-      toolModel?.supportedAspectRatios,
-    ),
+    // A shape left to the model stays on "auto", so the request names none.
+    // For a GIF that also means no size is sent: the images API reads a size
+    // as the size of each frame and refuses 1024x1024 for 9 frames
+    // ("Requested resolution exceeds the current pixel budget").
+    aspectRatio: plan.shapeLeftToModel
+      ? AUTO_ASPECT_RATIO
+      : resolveAspectRatioValue(
+          requestedAspectRatio,
+          autoSizeResolution ?? targetImageResolution,
+          toolModel?.supportedAspectRatios,
+        ),
     size: requestedSize,
     ...(plan.targetDimensions ? { targetDimensions: plan.targetDimensions } : {}),
   };
@@ -357,7 +381,9 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     quality: resolveToolQuality(tool, toolModel ?? null, qualityByTool),
     imageLabels,
     editImageCount: requiresEditImage && targetImageData ? 1 : 0,
+    ...(asksForGif ? { outputFormat: "gif" as const } : {}),
     targetSlotPageLabel,
+    onResponse: onOpenRouterResponse,
   };
   const result = await editImage(
     sourceImages,
@@ -416,8 +442,8 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
 
   if (isBreakComic && resolvedApiKey) {
     onPhase(1);
-    // The cleanup-edit image call carries no caption JSON (and models like
-    // Gemini 3.1 Flash can't return image+text in one turn), so transcribe
+    // The cleanup-edit image call carries no caption JSON (and some image
+    // models can't return image+text in one turn), so transcribe
     // the captions from the ORIGINAL page in a separate cheap text call.
     // Reading order matches the edited sheet because the edit preserves the
     // page layout.
@@ -425,7 +451,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
       [sourceImages[0]],
       BREAK_COMIC_CAPTIONS_PROMPT,
       resolvedApiKey,
-      { signal, modelId: BREAK_COMIC_TEXT_MODEL },
+      { signal, modelId: BREAK_COMIC_TEXT_MODEL, onResponse: onOpenRouterResponse },
     );
     console.log("[break-comic] captions call result", {
       model: captionsResult.model,

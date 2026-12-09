@@ -22,7 +22,7 @@ const record = (overrides: Partial<ImageRecord> & { id: string }): ImageRecord =
   sourceStyleId: null,
   durationMs: 1000,
   cost: 0.01,
-  model: "google/gemini-3-pro-image",
+  model: "google/gemini-nano-banana-3",
   timestamp: 1_000_000,
   promptUsed: PROMPT,
   isStarred: false,
@@ -201,7 +201,7 @@ describe("buildGenerateEventProperties", () => {
   const properties = buildGenerateEventProperties({
     tool: tool("change_style"),
     params: { styleId: "watercolor", prompt: PROMPT },
-    toolModel: getModelInfoById("google/gemini-3-pro-image") ?? null,
+    toolModel: getModelInfoById("google/gemini-nano-banana-3") ?? null,
     reasoningByTool: {},
     qualityByTool: {},
     referenceCount: 2,
@@ -217,7 +217,7 @@ describe("buildGenerateEventProperties", () => {
 
   it("keeps every property the host already knows about", () => {
     expect(properties.tool).toBe("change_style");
-    expect(properties.model).toBe("google/gemini-3-pro-image");
+    expect(properties.model).toBe("google/gemini-nano-banana-3");
     expect(properties.sourceKind).toBe("existing image");
     expect(properties.referenceCount).toBe(2);
     expect(properties.batch).toBe(true);
@@ -262,7 +262,7 @@ describe("buildGenerateEventProperties", () => {
 describe("buildBatchRunEventProperties", () => {
   const common = {
     tool: tool("custom"),
-    toolModel: getModelInfoById("google/gemini-3-pro-image") ?? null,
+    toolModel: getModelInfoById("google/gemini-nano-banana-3") ?? null,
     params: { prompt: PROMPT },
     imageCount: 3,
   };

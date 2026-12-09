@@ -2,6 +2,7 @@ import path from "path";
 import * as fs from "fs";
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
+import { modelEvalsManagerPlugin } from "./tests/model-evals/manager/server/plugin.ts";
 
 const json5RawPlugin = () => ({
   name: "json5-raw-loader",
@@ -158,10 +159,19 @@ export default defineConfig({
   staged: {
     "*": "vp fmt",
   },
-  fmt: {},
+  fmt: {
+    // The model-evals manager rewrites cases.json with JSON.stringify's layout,
+    // which the formatter would otherwise reflow after every save.
+    ignorePatterns: ["tests/model-evals/cases.json"],
+  },
   lint: { options: { typeAware: true, typeCheck: true } },
   test: {
-    include: ["lib/__tests__/**/*.test.ts", "services/**/__tests__/**/*.test.ts"],
+    include: [
+      "lib/__tests__/**/*.test.ts",
+      "services/**/__tests__/**/*.test.ts",
+      // Named .vitest.ts because Playwright (testDir "tests") runs every *.test.ts it finds.
+      "tests/model-evals/manager/**/*.vitest.ts",
+    ],
   },
   base: basePath,
   server: {
@@ -169,7 +179,8 @@ export default defineConfig({
     host: "0.0.0.0",
     open: true,
   },
-  plugins: [json5RawPlugin(), react(), artStyleThumbnailPlugin()],
+  // modelEvalsManagerPlugin serves the dev-only Model Evals Manager at /model-evals.
+  plugins: [json5RawPlugin(), react(), artStyleThumbnailPlugin(), modelEvalsManagerPlugin()],
   define: {
     "process.env.E2E_OPENROUTER_API_KEY": JSON.stringify(e2eApiKey),
     __APP_VERSION__: JSON.stringify(appVersion),

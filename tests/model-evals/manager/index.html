@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Model Evals Manager</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background-color: #1a1a1a;
+        color: #d2d2d2;
+        -webkit-font-smoothing: antialiased;
+        font-family: Roboto, NotoSans, sans-serif;
+      }
+      #root {
+        height: 100%;
+      }
+      ::selection {
+        background: rgba(60, 200, 192, 0.35);
+        color: #fff;
+      }
+      ::-webkit-scrollbar {
+        width: 10px;
+        height: 10px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #3a3a3a;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Dev-only: served by `vp dev` at /model-evals; no build includes this page. -->
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

@@ -36,6 +36,12 @@ Use the chrome-devtools in a terminal to drive and probe the running app.
   and documented at `applyDummyImageTestHooks` in services/openRouterService.ts (plus
   `__bloomBatchRetryDelaysMsOverride` in lib/batchPool.ts); tests/batch-run.spec.ts shows
   usage. This machine flakes above `--workers=2`.
+- Model evals (tests/model-evals/model-evals.spec.ts) run cases.json on real models and spend
+  money, so they skip unless `MODEL_EVALS=1`; the run command and the output layout are at the
+  top of the spec. Each case goes through the `window.__bloomModelEvalRun` test hook, which runs
+  a tool on a model with the Go button's code and no UI; it runs only where the Local Dummy is
+  offered (localhost, and inside Bloom only with developer tools on) and is documented at
+  `ModelEvalRunRequest` in lib/modelEvalRun.ts.
 
 ## Component Hierarchy
 

@@ -459,6 +459,12 @@ export interface ImageToolsWorkspaceProps {
   getUiLanguageId?: () => Promise<string>;
 }
 
+// The array props' defaults keep one identity from render to render: a fresh `[]`
+// would rebuild every memo built on these props on each render, and wake every
+// effect that depends on those memos after every commit.
+const NO_BOOK_IMAGE_URLS: string[] = [];
+const NO_BOOK_IMAGES: NonNullable<ImageToolsWorkspaceProps["bookImages"]> = [];
+
 /**
  * The editor itself. It reads its strings from the LocalizationContext that
  * ImageToolsWorkspace puts above it.
@@ -468,8 +474,8 @@ function ImageToolsWorkspaceInner({
   envApiKey: envApiKeyProp = "",
   initialApiKey: initialApiKeyProp = "",
   playgroundMode = false,
-  bookImageUrls = [],
-  bookImages = [],
+  bookImageUrls = NO_BOOK_IMAGE_URLS,
+  bookImages = NO_BOOK_IMAGES,
   selectedBookImageId,
   bookImagesStripMode = "host",
   hostManagesHistory = false,
@@ -720,13 +726,16 @@ function ImageToolsWorkspaceInner({
   }, [isBatchSelectionActive]);
 
   // Drop any ticks that just became ineligible (e.g. a drag-and-drop assigned
-  // that slot a replacement while it was ticked).
+  // that slot a replacement while it was ticked). Set state only when a tick is
+  // ineligible: while an update in a transition is pending, React cannot skip a
+  // setState whose updater returns `prev`, and one after each commit never ends.
   useEffect(() => {
+    if ([...batchTickedIds].every((id) => eligibleBatchBookImageIds.has(id))) return;
     setBatchTickedIds((prev) => {
       const filtered = new Set([...prev].filter((id) => eligibleBatchBookImageIds.has(id)));
       return filtered.size === prev.size ? prev : filtered;
     });
-  }, [eligibleBatchBookImageIds]);
+  }, [batchTickedIds, eligibleBatchBookImageIds]);
 
   // A book image arrives as a host-served URL, so neither its pixel size nor
   // its file format is known until the bytes are fetched. Both are needed

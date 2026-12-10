@@ -633,6 +633,7 @@ describe("the Models by tool report", () => {
     error: null,
     scorerPassed: true,
     judge: 7,
+    awaitingJudge: false,
     rating: null,
     verdict: null,
     ...over,
@@ -671,11 +672,20 @@ describe("the Models by tool report", () => {
   it("recommends no model while some of its runs still wait for a judge", () => {
     const models = summarizeByTool([
       run({ model: "a/one-judged", judge: 10, costUsd: 0.01 }),
-      run({ model: "a/one-judged", case: "c2", judge: null, scorerPassed: null, costUsd: 0.01 }),
+      run({ model: "a/one-judged", case: "c2", judge: null, awaitingJudge: true, costUsd: 0.01 }),
       run({ model: "b/all-judged", judge: 7, costUsd: 0.04 }),
       run({ model: "b/all-judged", case: "c2", judge: 7, costUsd: 0.04 }),
     ]).get("custom")!;
     expect(cheapestNearBest(models)).toBe("b/all-judged");
+  });
+
+  it("still recommends when some cases ask for no judge", () => {
+    const models = summarizeByTool([
+      run({ model: "a/cheap", judge: 8, costUsd: 0.01 }),
+      // A text-only case: checked, never judged, and not waiting for a judge.
+      run({ model: "a/cheap", case: "c2", judge: null, costUsd: 0.01 }),
+    ]).get("custom")!;
+    expect(cheapestNearBest(models)).toBe("a/cheap");
   });
 
   it("does not compare a model that ran fewer of the tool's cases", () => {
@@ -1537,34 +1547,44 @@ describe("closing the manager with edits not yet on disk", () => {
 });
 
 describe("the scorer's own result for the Models by tool report", () => {
-  it("reads the score and verdict the scorer recorded before the developer's rating", () => {
-    expect(
-      scorerOwnResult({
-        passed: false,
-        judge: 3,
-        judgeBy: "human",
-        verdictBy: "human",
-        scorerPassed: true,
-        scorerJudge: 9,
-      }),
-    ).toEqual({ scorerPassed: true, judge: 9 });
-    expect(
-      scorerOwnResult({ passed: true, judge: 3, judgeBy: "human", scorerJudge: null }),
-    ).toEqual({
+  const recorded = { checksPassed: true, minJudge: 8, judgeAsked: true, scorerJudge: 9 };
+
+  it("keeps the judge's score, and judges the threshold by the rating there is now", () => {
+    expect(scorerOwnResult({ ...recorded, judge: 3, judgeBy: "human" })).toEqual({
       scorerPassed: true,
-      judge: null,
+      judge: 9,
+      awaitingJudge: false,
     });
+    // A rating below the threshold fails the run, with no verdict set.
+    expect(scorerOwnResult(recorded, 5).scorerPassed).toBe(false);
+    // A rating above it passes a run the judge had failed.
+    expect(scorerOwnResult({ ...recorded, scorerJudge: 5 }, 9).scorerPassed).toBe(true);
+    expect(scorerOwnResult({ ...recorded, checksPassed: false }, 10).scorerPassed).toBe(false);
+  });
+
+  it("waits for a judge only when the case asks for one and nobody has scored the run", () => {
+    expect(scorerOwnResult({ ...recorded, scorerJudge: null }).awaitingJudge).toBe(true);
+    expect(scorerOwnResult({ ...recorded, scorerJudge: null }, 7).awaitingJudge).toBe(false);
+    expect(
+      scorerOwnResult({ checksPassed: true, minJudge: null, judgeAsked: false, scorerJudge: null })
+        .awaitingJudge,
+    ).toBe(false);
   });
 
   it("in scores from before that, leaves out a rating and a verdict that were the developer's", () => {
     expect(
       scorerOwnResult({ passed: false, judge: 3, judgeBy: "human", verdictBy: "human" }),
-    ).toEqual({ scorerPassed: null, judge: null });
+    ).toEqual({ scorerPassed: null, judge: null, awaitingJudge: false });
     expect(scorerOwnResult({ passed: true, judge: 8, judgeBy: "agent" })).toEqual({
       scorerPassed: true,
       judge: 8,
+      awaitingJudge: false,
     });
-    expect(scorerOwnResult(undefined)).toEqual({ scorerPassed: null, judge: null });
+    expect(scorerOwnResult(undefined)).toEqual({
+      scorerPassed: null,
+      judge: null,
+      awaitingJudge: false,
+    });
   });
 });
 

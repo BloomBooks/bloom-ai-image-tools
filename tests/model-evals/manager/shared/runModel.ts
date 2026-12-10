@@ -219,6 +219,8 @@ export interface ReportRun {
   scorerPassed: boolean | null;
   /** The scorer's judge score, before any rating of the developer's; null when not judged. */
   judge: number | null;
+  /** The run's case asks for a judge, and the run has neither the judge's score nor a rating. */
+  awaitingJudge: boolean;
   /** The developer's rating and verdict from ratings.json. */
   rating: number | null;
   verdict: "pass" | "fail" | null;
@@ -231,6 +233,8 @@ export interface ModelOnTool {
   cases: number;
   /** Runs that came back with an error or no picture. */
   errors: number;
+  /** Runs whose case asks for a judge, with neither the judge's score nor a rating yet. */
+  awaitingJudge: number;
   /** Runs with a verdict (the developer's, else the scorer's), and how many of those passed. */
   checked: number;
   passed: number;
@@ -274,6 +278,7 @@ export const summarizeByTool = (runs: ReportRun[]): Map<string, ModelOnTool[]> =
           runs: list.length,
           cases: new Set(list.map((r) => r.case)).size,
           errors: list.length - ok.length,
+          awaitingJudge: list.filter((r) => r.awaitingJudge).length,
           checked: verdicts.length,
           passed: verdicts.filter(Boolean).length,
           meanScore: mean(scores),
@@ -304,9 +309,9 @@ export const cheapestNearBest = (models: ModelOnTool[]): string | null => {
     (m) =>
       m.cases === mostCases &&
       m.meanScore !== null &&
-      // Every run has its score, so runs still waiting for a judge cannot let a
-      // model win on the few that have one.
-      m.scored === m.runs &&
+      // No run is still waiting for a judge, so a model cannot win on the few
+      // runs that have one. A case that asks for no judge waits for nothing.
+      m.awaitingJudge === 0 &&
       m.errors === 0 &&
       m.passed === m.checked,
   );

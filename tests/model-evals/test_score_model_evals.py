@@ -192,21 +192,25 @@ class Summary(unittest.TestCase):
 
 
 class ApplyRatingTest(unittest.TestCase):
-    IQ = {"tool": "improve_quality"}
+    IQ = {"tool": "improve_quality", "judge": "rubric"}
 
-    def test_the_scorer_keeps_its_own_judge_and_verdict_beside_the_developers(self):
+    def test_the_scorer_keeps_its_own_findings_beside_the_developers_rating(self):
         s = apply_rating({"judge": 9, "failures": []}, self.IQ, {"rating": 3, "verdict": "fail"})
-        self.assertEqual((s["scorerJudge"], s["scorerPassed"]), (9, True))
+        self.assertEqual(
+            (s["scorerJudge"], s["checksPassed"], s["minJudge"], s["judgeAsked"]), (9, True, 8, True)
+        )
         self.assertEqual((s["judge"], s["judgeBy"], s["passed"], s["verdictBy"]), (3, "human", False, "human"))
         self.assertEqual(s["failures"], ["judge 3 < 8"])
 
-    def test_the_scorers_own_verdict_counts_its_judge_threshold_and_other_failures(self):
+    def test_checks_passed_leaves_out_only_the_judge_threshold(self):
+        ssim = apply_rating({"judge": 5, "failures": ["SSIM 0.7 below plain enlargement 0.8"]}, self.IQ, {})
+        self.assertFalse(ssim["checksPassed"])
         low = apply_rating({"judge": 5, "failures": []}, self.IQ, {})
-        self.assertEqual((low["scorerPassed"], low["passed"]), (False, False))
-        ssim = apply_rating({"judge": 9, "failures": ["SSIM 0.7 below plain enlargement 0.8"]}, self.IQ, {"rating": 10})
-        self.assertFalse(ssim["scorerPassed"])
-        unjudged = apply_rating({"failures": []}, {"tool": "change_text"}, {})
-        self.assertEqual((unjudged["scorerJudge"], unjudged["scorerPassed"]), (None, True))
+        self.assertEqual((low["checksPassed"], low["passed"]), (True, False))
+
+    def test_a_tool_without_a_threshold_or_a_rubric_says_so(self):
+        s = apply_rating({"failures": []}, {"tool": "change_text"}, {})
+        self.assertEqual((s["scorerJudge"], s["minJudge"], s["judgeAsked"]), (None, None, False))
 
 
 if __name__ == "__main__":

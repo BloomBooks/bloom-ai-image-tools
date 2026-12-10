@@ -569,8 +569,11 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
 
 def apply_rating(s, case, rating):
     """The score's judge threshold and verdict, with the developer's rating and verdict over
-    the scorer's. scorerJudge and scorerPassed keep the scorer's own, before the rating: the
-    Model Evals Manager applies ratings.json itself, so a rating cleared later stops counting."""
+    the scorer's. The scorer's own findings are kept apart from the rating, because the Model
+    Evals Manager applies ratings.json itself and a rating can change or be cleared later:
+    scorerJudge is the judge's score, checksPassed whether every check but the judge's
+    threshold passed, minJudge that threshold (None when the tool has none), and judgeAsked
+    whether the case asks for a judge at all."""
 
     def judge_failures(judge):
         if case["tool"] == "improve_quality" and judge is not None and judge < IMPROVE_QUALITY_MIN_JUDGE:
@@ -578,7 +581,9 @@ def apply_rating(s, case, rating):
         return []
 
     s["scorerJudge"] = s.get("judge")
-    s["scorerPassed"] = not (s["failures"] + judge_failures(s.get("judge")))
+    s["checksPassed"] = not s["failures"]
+    s["minJudge"] = IMPROVE_QUALITY_MIN_JUDGE if case["tool"] == "improve_quality" else None
+    s["judgeAsked"] = bool(case.get("judge"))
     if rating.get("rating") is not None:
         s["judge"] = int(rating["rating"])
         s["judgeBy"] = "human"

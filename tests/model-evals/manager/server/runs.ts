@@ -195,40 +195,49 @@ export const readReviewSummary = (): CaseReviewSummary[] => {
   return [...byCase.values()];
 };
 
+/** What scores.json records about one run, as far as the Models by tool report reads it. */
+export interface ScoreRecord {
+  passed?: boolean;
+  judge?: number;
+  judgeBy?: string;
+  verdictBy?: string;
+  scorerJudge?: number | null;
+  checksPassed?: boolean;
+  minJudge?: number | null;
+  judgeAsked?: boolean;
+}
+
 /**
- * The scorer's own verdict and judge score for a run, without the developer's
- * rating or verdict: those come from ratings.json as it is now, so one cleared
- * after the last scoring no longer counts. scores.json from before the scorer
- * recorded them apart has the rating merged in: then a rated score is not the
- * judge's, and a verdict the developer set is not the scorer's.
+ * A run's judge score and the scorer's verdict, with the developer's current
+ * rating in place of the judge's score where there is one: the verdict is that
+ * every check passed and the score reaches the tool's threshold. A verdict the
+ * developer set comes from ratings.json and is applied after this. A run
+ * awaits a judge when its case asks for one and it has neither the judge's
+ * score nor a rating. scores.json from before the scorer kept its findings
+ * apart has the rating merged in: then a rated score is not the judge's, and
+ * a verdict the developer set is not the scorer's.
  */
 export const scorerOwnResult = (
-  score:
-    | {
-        passed?: boolean;
-        judge?: number;
-        judgeBy?: string;
-        verdictBy?: string;
-        scorerPassed?: boolean;
-        scorerJudge?: number | null;
-      }
-    | undefined,
-): { scorerPassed: boolean | null; judge: number | null } => ({
-  scorerPassed:
-    typeof score?.scorerPassed === "boolean"
-      ? score.scorerPassed
-      : typeof score?.passed === "boolean" && score.verdictBy !== "human"
-        ? score.passed
-        : null,
-  judge:
-    score && "scorerJudge" in score
-      ? typeof score.scorerJudge === "number"
-        ? score.scorerJudge
-        : null
-      : typeof score?.judge === "number" && score.judgeBy !== "human"
-        ? score.judge
-        : null,
-});
+  score: ScoreRecord | undefined,
+  rating: number | null = null,
+): { scorerPassed: boolean | null; judge: number | null; awaitingJudge: boolean } => {
+  if (score && typeof score.checksPassed === "boolean") {
+    const judge = typeof score.scorerJudge === "number" ? score.scorerJudge : null;
+    const value = rating ?? judge;
+    const reaches = score.minJudge == null || value === null || value >= score.minJudge;
+    return {
+      scorerPassed: score.checksPassed && reaches,
+      judge,
+      awaitingJudge: score.judgeAsked === true && value === null,
+    };
+  }
+  return {
+    scorerPassed:
+      typeof score?.passed === "boolean" && score.verdictBy !== "human" ? score.passed : null,
+    judge: typeof score?.judge === "number" && score.judgeBy !== "human" ? score.judge : null,
+    awaitingJudge: false,
+  };
+};
 
 /** Every run in every run folder, with its scores and ratings, for the Models by tool report. */
 export const readReportRuns = (): ReportRun[] =>
@@ -237,7 +246,7 @@ export const readReportRuns = (): ReportRun[] =>
     const scores =
       (
         detail.scores as {
-          scores?: ({ folder: string } & Parameters<typeof scorerOwnResult>[0])[];
+          scores?: ({ folder: string } & ScoreRecord)[];
         } | null
       )?.scores ?? [];
     const ratings = detail.ratings as Record<
@@ -268,7 +277,7 @@ export const readReportRuns = (): ReportRun[] =>
           costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
           seconds: typeof r.seconds === "number" ? r.seconds : null,
           error: r.error ?? (r.results?.length ? null : "no picture came back"),
-          ...scorerOwnResult(score),
+          ...scorerOwnResult(score, typeof rating?.rating === "number" ? rating.rating : null),
           rating: typeof rating?.rating === "number" ? rating.rating : null,
           verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
         },

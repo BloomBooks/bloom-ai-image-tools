@@ -302,7 +302,13 @@ export const cheapestNearBest = (models: ModelOnTool[]): string | null => {
   const mostCases = Math.max(0, ...models.map((m) => m.cases));
   const eligible = models.filter(
     (m) =>
-      m.cases === mostCases && m.meanScore !== null && m.errors === 0 && m.passed === m.checked,
+      m.cases === mostCases &&
+      m.meanScore !== null &&
+      // Every run has its score, so runs still waiting for a judge cannot let a
+      // model win on the few that have one.
+      m.scored === m.runs &&
+      m.errors === 0 &&
+      m.passed === m.checked,
   );
   if (!eligible.length) return null;
   const best = Math.max(...eligible.map((m) => m.meanScore!));

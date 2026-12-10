@@ -62,6 +62,7 @@ import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
 import {
+  inputsVary,
   differingSettings,
   EARLIER_PROMPT_HEADING,
   firstParagraph,
@@ -665,6 +666,16 @@ describe("the Models by tool report", () => {
       run({ model: "b/dear", judge: 8, costUsd: 0.04 }),
     ]).get("custom")!;
     expect(cheapestNearBest(further)).toBe("b/dear");
+  });
+
+  it("recommends no model while some of its runs still wait for a judge", () => {
+    const models = summarizeByTool([
+      run({ model: "a/one-judged", judge: 10, costUsd: 0.01 }),
+      run({ model: "a/one-judged", case: "c2", judge: null, scorerPassed: null, costUsd: 0.01 }),
+      run({ model: "b/all-judged", judge: 7, costUsd: 0.04 }),
+      run({ model: "b/all-judged", case: "c2", judge: 7, costUsd: 0.04 }),
+    ]).get("custom")!;
+    expect(cheapestNearBest(models)).toBe("b/all-judged");
   });
 
   it("does not compare a model that ran fewer of the tool's cases", () => {
@@ -1574,5 +1585,17 @@ describe("text checks when the scorer read no text", () => {
       { label: "At most 0 other word(s) changed", passed: null },
       { label: "The text reader could not read the picture", passed: false },
     ]);
+  });
+});
+
+describe("whether a case's runs were given the same pictures", () => {
+  const given = (...fixtures: string[]) => ({
+    run: { inputs: fixtures.map((fixture) => ({ fixture })) },
+  });
+  it("says they vary only when two runs recorded different pictures", () => {
+    expect(inputsVary([given("a.png"), given("a.png"), { run: {} }])).toBe(false);
+    expect(inputsVary([given("a.png"), given("b.png")])).toBe(true);
+    expect(inputsVary([given("a.png", "ref.png"), given("a.png")])).toBe(true);
+    expect(inputsVary([])).toBe(false);
   });
 });

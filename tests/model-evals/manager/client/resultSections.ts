@@ -202,3 +202,16 @@ export const differingSettings = (
       },
   );
 };
+
+/**
+ * Whether the runs were given different pictures, as each recorded them (a
+ * case's image or references can change between runs). Runs that recorded no
+ * pictures are not compared.
+ */
+export const inputsVary = (outputs: { run?: { inputs?: { fixture: string }[] } | null }[]) =>
+  new Set(
+    outputs
+      .map((o) => o.run?.inputs)
+      .filter((inputs): inputs is { fixture: string }[] => !!inputs?.length)
+      .map((inputs) => inputs.map((i) => i.fixture).join("|")),
+  ).size > 1;

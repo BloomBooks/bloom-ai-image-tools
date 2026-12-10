@@ -729,7 +729,7 @@ export const CasesTab = ({
                   c={goneCase.snapshot}
                   active
                   runFilter={runFilter}
-                  onRatingsChanged={loadSummary}
+                  onResultsChanged={loadSummary}
                 />
               ) : (
                 <Typography color="text.secondary">
@@ -742,7 +742,7 @@ export const CasesTab = ({
                 c={current}
                 active
                 runFilter={runFilter}
-                onRatingsChanged={loadSummary}
+                onResultsChanged={loadSummary}
                 runDialogOpen={runDialogOpen}
                 onCloseRunDialog={() => setRunDialogOpen(false)}
                 runningId={runOfCase[current.id] ?? null}

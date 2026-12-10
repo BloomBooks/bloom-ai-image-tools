@@ -41,6 +41,7 @@ import {
   differingSettings,
   groupIntoSections,
   improveQualityOptions,
+  inputsVary,
   runSettings,
   summarizeRuns,
   VARIES,
@@ -331,7 +332,7 @@ const RunsSummary = ({ outputs, c }: { outputs: CaseOutput[]; c: EvalCase }) => 
   const summary = summarizeRuns(
     outputs.map((o) => ({ settings: o.settings, prompt: o.run?.promptUsed })),
   );
-  const inputs = runInputs(outputs[0].runId, outputs[0], c).inputs;
+  const inputs = inputsVary(outputs) ? null : runInputs(outputs[0].runId, outputs[0], c).inputs;
   return (
     <Box
       data-testid="runs-summary"
@@ -344,7 +345,16 @@ const RunsSummary = ({ outputs, c }: { outputs: CaseOutput[]; c: EvalCase }) => 
         border: "1px solid rgba(255,255,255,0.07)",
       }}
     >
-      {inputs.length > 0 && <InputStrip inputs={inputs} />}
+      {inputs === null ? (
+        <>
+          <Label>Pictures given</Label>
+          <Typography variant="body2" color="text.secondary" data-testid="summary-inputs">
+            {VARIES}
+          </Typography>
+        </>
+      ) : (
+        inputs.length > 0 && <InputStrip inputs={inputs} />
+      )}
       <Label>Settings</Label>
       {summary.settings.length ? (
         <SettingLines settings={summary.settings} />
@@ -422,7 +432,7 @@ export const CaseResults = ({
   runningId = null,
   onStarted,
   runFilter = null,
-  onRatingsChanged,
+  onResultsChanged,
 }: {
   c: EvalCase;
   /** Whether this panel is the one showing, so the rating keys apply. */
@@ -434,8 +444,8 @@ export const CaseResults = ({
   onStarted?: (runId: string) => void;
   /** Show only this run folder's runs of the case. */
   runFilter?: string | null;
-  /** Called after a rating has been saved. */
-  onRatingsChanged?: () => void;
+  /** Called after a rating has been saved, and when a run of the case brings new results. */
+  onResultsChanged?: () => void;
 }) => {
   const [folders, setFolders] = useState<CaseRunFolder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -516,7 +526,7 @@ export const CaseResults = ({
     put(next);
     api
       .saveRating(o.runId, o.folder, next)
-      .then(() => onRatingsChanged?.())
+      .then(() => onResultsChanged?.())
       .catch((e: Error) => {
         setError(`Rating of ${o.folder} not saved: ${e.message}`);
         put(before ?? EMPTY);
@@ -554,12 +564,14 @@ export const CaseResults = ({
       .catch((e: Error) => setError(e.message));
   };
 
-  // Reload the list as each run of the case finishes, so its pictures show at once.
+  // Reload the list as each run of the case finishes, so its pictures show at
+  // once, and let the case list update its counts of results.
   const doneSeen = useRef(-1);
   const onProgress = (p: { done: number; run: { state: string } }) => {
     if (p.done !== doneSeen.current) {
       doneSeen.current = p.done;
       load();
+      onResultsChanged?.();
     }
   };
 

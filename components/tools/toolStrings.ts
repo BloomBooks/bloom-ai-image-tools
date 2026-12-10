@@ -108,6 +108,23 @@ export const toolOptionLabel = (
 ): string =>
   isUntranslatable(option) ? option : say(l10n, toolOptionId(tool, parameter, option), option);
 
+export const toolOptionDescriptionId = (
+  tool: ToolDefinition,
+  parameter: ToolParameter,
+  option: string,
+): string => `AiImageEditor.Tool.${tool.id}.Param.${parameter.name}.Option.${option}.Description`;
+
+/** The option's tooltip, or undefined when the registry gives it none. */
+export const toolOptionDescription = (
+  l10n: L10nFunc,
+  tool: ToolDefinition,
+  parameter: ToolParameter,
+  option: string,
+): string | undefined => {
+  const english = parameter.optionDetails?.[option]?.description?.trim();
+  return english ? say(l10n, toolOptionDescriptionId(tool, parameter, option), english) : undefined;
+};
+
 /** Every tool string, keyed by the same IDs the helpers above ask for. */
 export const collectToolStrings = (): Record<string, string> => {
   const strings: Record<string, string> = {};
@@ -131,6 +148,10 @@ export const collectToolStrings = (): Record<string, string> => {
       if (parameter.type === "select") {
         for (const option of parameter.options ?? []) {
           add(toolOptionId(tool, parameter, option), option);
+          add(
+            toolOptionDescriptionId(tool, parameter, option),
+            parameter.optionDetails?.[option]?.description,
+          );
         }
       }
     }

@@ -78,3 +78,8 @@ Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.de
 - [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
 
 <!--VITE PLUS END-->
+
+## Issue tracker
+
+This repo uses no issue tracker. Branches carry no ticket id, and preflight skips its tracker-card
+steps (the PR link and the test-ideas comment).

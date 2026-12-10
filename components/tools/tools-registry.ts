@@ -33,12 +33,7 @@ import {
   LETTERBOX_INSTRUCTION_PARAM,
   RESOLVED_TARGET_PIXELS_PARAM,
 } from "../../lib/upscale";
-import {
-  DEFAULT_IMAGE_KIND_OPTION,
-  IMAGE_KIND_OPTIONS,
-  IMAGE_KIND_PARAM,
-  RESOLVED_IMAGE_KIND_PARAM,
-} from "../../lib/imageKind";
+import { RESOLVED_IMAGE_KIND_PARAM } from "../../lib/imageKind";
 import {
   buildGifAnimationDirectPrompt,
   buildGifAnimationSheetPrompt,
@@ -72,6 +67,37 @@ const COLORING_BOOK_COMPLEXITY_HINTS: Record<string, string> = {
 // `addsTextToImage`).
 const NO_UNREQUESTED_TEXT_INSTRUCTION =
   "Do not add any text, lettering, captions, labels, signs, speech bubbles, or watermarks unless this request explicitly asks for text.";
+
+/**
+ * How much Improve Quality may change a picture that is not a line drawing.
+ * Each option's value picks its prompt paragraph below.
+ */
+const IMPROVE_QUALITY_CHANGE_PARAM = "changeAmount";
+const IMPROVE_QUALITY_SHARPEN = "Just sharpen";
+const IMPROVE_QUALITY_CLEAN_UP = "Sharpen and clean up";
+const IMPROVE_QUALITY_REDRAW = "Recreate";
+const IMPROVE_QUALITY_CHANGE_PROMPTS: Record<string, string> = {
+  // The faithful-reproduction prompt. On its own it clears JPEG blocking to a
+  // clean source's level, and it leaves a painting's texture and paper alone.
+  [IMPROVE_QUALITY_SHARPEN]:
+    "Reproduce this exact image at a higher resolution. Do not change the composition, subjects, colors, style, framing, or any content. Add only the fine detail, sharpness, and clean edges that a genuinely higher-resolution version of this same image would have.",
+  [IMPROVE_QUALITY_CLEAN_UP]:
+    "This picture may be a damaged copy: a scan or photo of a printed page, or a small, blurry or compressed file. Remove what the copying added and the original picture did not have: paper yellowing or tint, grain, stains, specks, halftone dots, blur, compression blocks, and ragged or broken edges on lines. Keep everything the original had: every line, shape, color, texture and shading in the same place, the same subjects, poses and faces, and the same composition and framing. Do not redraw, reinterpret or add anything.",
+  // Asks the model to redraw every stroke, so the tool's "must stay exactly as
+  // it is" closing sentence is left off (see omitPreserveInEdit).
+  [IMPROVE_QUALITY_REDRAW]:
+    "This picture may be a poor copy: a scan or photo of a printed page, or a small, blurry or rough file. Make a new, high-quality version of it, as it would look if it had been made again with care, in the same medium and style: draw its lines, edges, shading and color cleanly and crisply. You may change how every stroke and surface is drawn, but keep every subject, pose, face, expression and object as it is, in the same place, and keep the composition and framing. Do not add, remove or reinterpret anything: where part of the picture is unclear, keep it unclear rather than guessing what it shows.",
+};
+
+/** The kind the run path settled on; anything but a line drawing counts as "other". */
+const improveQualityKind = (params: Record<string, string>) =>
+  params[RESOLVED_IMAGE_KIND_PARAM]?.trim() === "line-art" ? "line-art" : "other";
+
+/** The chosen How Much to Do option, or Sharpen and clean up when the params name none we know. */
+const improveQualityChange = (params: Record<string, string>) => {
+  const chosen = params[IMPROVE_QUALITY_CHANGE_PARAM]?.trim() ?? "";
+  return Object.hasOwn(IMPROVE_QUALITY_CHANGE_PROMPTS, chosen) ? chosen : IMPROVE_QUALITY_CLEAN_UP;
+};
 
 const createAspectRatioParameter = (defaultValue: string): ToolParameter => ({
   name: "aspectRatio",
@@ -293,6 +319,7 @@ export const ALL_TOOLS: ToolDefinition[] = (
       editImage: false,
       derivedResultMode: "split-images",
       keepDerivedSourceSheet: true,
+      recommendedModelIds: ["google/gemini-nano-banana-3", "openai/gpt-image-2.5-sunburst"],
     },
     {
       id: "apply_localized_characters",
@@ -400,11 +427,13 @@ export const ALL_TOOLS: ToolDefinition[] = (
     },
     {
       // One tool whose prompt follows the kind of picture it is given: a
-      // faithful higher-resolution reproduction, or a line-drawing cleanup.
-      // The detector (lib/imageKind.ts) sets the Image Kind choice when a
-      // target image arrives, and the user can change it.
+      // line-drawing cleanup, or for any other picture the paragraph that the
+      // How Much to Do choice names (Just sharpen, Sharpen and clean up, Recreate).
+      // The run path checks each image's pixels for a line drawing
+      // (lib/imageKind.ts); the user is not asked.
       id: "improve_quality",
       detailedEdit: true,
+      detectsImageKind: true,
       preserveInEdit: "the composition, the subjects, the colors, the style, and the framing.",
       title: "Improve Quality",
       description: "Make the image sharp, clean, and large enough for this page.",
@@ -412,11 +441,27 @@ export const ALL_TOOLS: ToolDefinition[] = (
       icon: HdOutlinedIcon,
       parameters: [
         {
-          name: IMAGE_KIND_PARAM,
-          label: "Image Kind",
+          // Has no effect on a line drawing, whose prompt is fixed. It stays
+          // visible then, since parameters have no way to show conditionally.
+          name: IMPROVE_QUALITY_CHANGE_PARAM,
+          label: "How Much to Do",
           type: "select",
-          options: [...IMAGE_KIND_OPTIONS],
-          defaultValue: DEFAULT_IMAGE_KIND_OPTION,
+          options: [IMPROVE_QUALITY_SHARPEN, IMPROVE_QUALITY_CLEAN_UP, IMPROVE_QUALITY_REDRAW],
+          optionDetails: {
+            [IMPROVE_QUALITY_SHARPEN]: {
+              description:
+                "Makes the picture larger and sharper, and changes nothing else. Stains, specks and paper color stay as they are.",
+            },
+            [IMPROVE_QUALITY_CLEAN_UP]: {
+              description:
+                "Sharpens the picture and removes what printing or scanning added, such as specks, stains, yellowed paper and blur. Keeps everything in the picture as it is.",
+            },
+            [IMPROVE_QUALITY_REDRAW]: {
+              description:
+                "Makes the picture again, clean and crisp, in the same style. Best for very rough or tiny pictures. Check faces and small details afterward.",
+            },
+          },
+          defaultValue: IMPROVE_QUALITY_CLEAN_UP,
         },
         {
           name: "targetResolution",
@@ -427,20 +472,21 @@ export const ALL_TOOLS: ToolDefinition[] = (
           defaultValue: CONTAINER_UPSCALE_TOKEN,
         },
       ],
+      // Recreate remakes every stroke, which the "must stay exactly as it is"
+      // sentence would forbid. A line drawing ignores the setting.
+      omitPreserveInEdit: (params: Record<string, string>) =>
+        improveQualityKind(params) === "other" &&
+        improveQualityChange(params) === IMPROVE_QUALITY_REDRAW,
       promptTemplate: (params: Record<string, string>) => {
-        // Filled by the run path from the user's choice or the detector.
-        const kind =
-          params[RESOLVED_IMAGE_KIND_PARAM]?.trim() === "line-art" ? "line-art" : "other";
+        // Filled by the run path from its check of the picture's pixels.
+        const kind = improveQualityKind(params);
         const parts = [
           kind === "line-art"
             ? // Measured against a clean drawing degraded into an old scan: this
               // keeps every line in place and clears paper and specks, where
               // "finish this drawing" wording redraws the strokes.
               "Restore this drawing to the condition it was in when the artist made it. This is an old printed or scanned copy: the paper has yellowed and picked up dust, stains, and specks, and the ink has faded, thinned, and broken up. None of that is part of the artwork. Bring every line back to the solid black ink it was originally drawn in, on clean white paper, and remove every speck, stain, and mark that the artist did not draw. Keep every deliberate stroke exactly as the artist made it: the same lines in the same places, with the same weight and character, the same composition, the same perspective, and the same framing. It stays a line drawing in the original's colors: a drawing in one color stays in that one color, with no hue introduced, no shapes filled, and no shading into solid volumes. Do not redraw, tidy, simplify, or add anything, and do not smooth away hatching or texture that the artist drew."
-            : // The faithful-reproduction prompt. On its own it clears JPEG blocking
-              // to a clean source's level, and it leaves a painting's texture
-              // and paper alone, which any wording about damage does not.
-              "Reproduce this exact image at a higher resolution. Do not change the composition, subjects, colors, style, framing, or any content. Add only the fine detail, sharpness, and clean edges that a genuinely higher-resolution version of this same image would have.",
+            : IMPROVE_QUALITY_CHANGE_PROMPTS[improveQualityChange(params)],
         ];
         // Both filled by the run path, which is the only place that knows the
         // resolved pixel target (the selector stores a tier token). A
@@ -496,6 +542,7 @@ export const ALL_TOOLS: ToolDefinition[] = (
       addsTextToImage: true,
       referenceImages: "0",
       allowBatch: true,
+      recommendedModelIds: ["google/gemini-nano-banana-3", "openai/gpt-image-2.5-sunburst"],
     },
     {
       id: "break_comic_into_images",
@@ -819,14 +866,12 @@ export const ALL_TOOLS: ToolDefinition[] = (
   .map((tool) => {
     // Appended here rather than written into each promptTemplate, so a tool
     // added later carries them without anyone remembering to.
-    const closing = [
-      tool.preserveInEdit
-        ? `Change only what is asked for above. Everything else must stay exactly as it is in the original, including ${tool.preserveInEdit}`
-        : null,
-      tool.addsTextToImage ? null : NO_UNREQUESTED_TEXT_INSTRUCTION,
-    ].filter((line): line is string => Boolean(line));
+    const preserveLine = tool.preserveInEdit
+      ? `Change only what is asked for above. Everything else must stay exactly as it is in the original, including ${tool.preserveInEdit}`
+      : null;
+    const textLine = tool.addsTextToImage ? null : NO_UNREQUESTED_TEXT_INSTRUCTION;
 
-    if (closing.length === 0) {
+    if (!preserveLine && !textLine) {
       return tool;
     }
 
@@ -837,7 +882,13 @@ export const ALL_TOOLS: ToolDefinition[] = (
         // Nothing to amend when there is no prompt: a local tool has none (see
         // pdf_to_images), and a template that reads a parameter straight out of
         // `params` returns undefined when the caller left it out (see custom).
-        return prompt?.trim() ? `${prompt}\n\n${closing.join(" ")}` : prompt;
+        if (!prompt?.trim()) {
+          return prompt;
+        }
+        const closing = [tool.omitPreserveInEdit?.(params) ? null : preserveLine, textLine].filter(
+          (line): line is string => Boolean(line),
+        );
+        return closing.length ? `${prompt}\n\n${closing.join(" ")}` : prompt;
       },
     };
   })

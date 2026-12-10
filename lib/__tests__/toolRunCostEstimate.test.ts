@@ -17,7 +17,6 @@ import {
 } from "../toolRunCostEstimate";
 
 const SUNBURST = getModelInfoById("openai/gpt-image-2.5-sunburst");
-const NANO_BANANA_2_1 = getModelInfoById("google/gemini-nano-banana-2.1");
 const NANO_BANANA_3 = getModelInfoById("google/gemini-nano-banana-3");
 const SUNBURST_2_6 = getModelInfoById("openai/gpt-image-2.6-sunburst");
 
@@ -92,8 +91,8 @@ describe("estimateToolRunCostUsd", () => {
 
   it("prices a model with a price per size at the size the run asks for", () => {
     const at = (size: string) =>
-      estimate("generate_image", { toolModel: NANO_BANANA_2_1, params: { size } });
-    expect(at("1k")).toEqual({ kind: "fixed", usd: 0.035 });
+      estimate("generate_image", { toolModel: NANO_BANANA_3, params: { size } });
+    expect(at("1k")).toEqual({ kind: "fixed", usd: 0.04 });
     expect(at("2k")).toEqual({ kind: "fixed", usd: 0.051 });
     expect(at("4k")).toEqual({ kind: "fixed", usd: 0.114 });
   });
@@ -104,7 +103,7 @@ describe("estimateToolRunCostUsd", () => {
     expect(getPricePerImageUsd(onePrice, "4k")).toBe(NANO_BANANA_3?.pricePerImageUsd);
     // A model that stops at 2K is sent, and priced, a 4K request as 2K.
     expect(
-      getPricePerImageUsd(NANO_BANANA_2_1 && { ...NANO_BANANA_2_1, maxImageSize: "2K" }, "4k"),
+      getPricePerImageUsd(NANO_BANANA_3 && { ...NANO_BANANA_3, maxImageSize: "2K" }, "4k"),
     ).toBe(0.051);
     expect(getPricePerImageUsd(SUNBURST, "1k")).toBeNull();
   });

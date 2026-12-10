@@ -168,15 +168,16 @@ describe("ethnicity tool prompt", () => {
       improveQualityTool?.parameters.find((param) => param.name === "targetResolution")
         ?.defaultValue,
     ).toBe("container");
-    // The picture's kind and the resolution selector are the tool's parameters.
+    // How much to do and the resolution selector are the tool's parameters.
     expect(improveQualityTool?.parameters.map((param) => param.name)).toEqual([
-      "imageKind",
+      "changeAmount",
       "targetResolution",
     ]);
 
     const basePrompt = improveQualityTool?.promptTemplate?.({
       targetResolution: "hd",
       resolvedImageKind: "other",
+      changeAmount: "Just sharpen",
     });
     expect(basePrompt).toContain("Reproduce this exact image at a higher resolution");
     expect(basePrompt).toContain("Do not change the composition");
@@ -207,6 +208,61 @@ describe("ethnicity tool prompt", () => {
     });
     expect(letterboxedPrompt).toContain("The output canvas is 3840 x 1280 pixels, padded.");
     expect(letterboxedPrompt).not.toContain("approximately");
+  });
+
+  describe("Improve Quality's How Much to Do setting", () => {
+    const improveQualityTool = TOOLS.find((tool) => tool.id === "improve_quality")!;
+    const prompt = (params: Record<string, string>) =>
+      improveQualityTool.promptTemplate({ targetResolution: "hd", ...params });
+    const PRESERVE = "Everything else must stay exactly as it is";
+
+    it("offers Just sharpen, Sharpen and clean up and Recreate, with Sharpen and clean up the default", () => {
+      const parameter = improveQualityTool.parameters.find(
+        (param) => param.name === "changeAmount",
+      );
+      expect(parameter?.options).toEqual(["Just sharpen", "Sharpen and clean up", "Recreate"]);
+      expect(parameter?.defaultValue).toBe("Sharpen and clean up");
+    });
+
+    it.each([
+      ["Just sharpen", "Reproduce this exact image at a higher resolution."],
+      [
+        "Sharpen and clean up",
+        "This picture may be a damaged copy: a scan or photo of a printed page",
+      ],
+      ["Recreate", "This picture may be a poor copy: a scan or photo of a printed page"],
+    ])("gives a picture that is not a line drawing the %s paragraph", (choice, opening) => {
+      const text = prompt({ resolvedImageKind: "other", changeAmount: choice });
+      expect(text.startsWith(opening)).toBe(true);
+    });
+
+    it("uses Sharpen and clean up when the params name no choice or an unknown one", () => {
+      const cleanUp = prompt({ resolvedImageKind: "other", changeAmount: "Sharpen and clean up" });
+      expect(prompt({ resolvedImageKind: "other" })).toBe(cleanUp);
+      expect(prompt({ resolvedImageKind: "other", changeAmount: "constructor" })).toBe(cleanUp);
+    });
+
+    it("gives a line drawing the same prompt whatever the setting says", () => {
+      const prompts = ["Just sharpen", "Sharpen and clean up", "Recreate"].map((choice) =>
+        prompt({ resolvedImageKind: "line-art", changeAmount: choice }),
+      );
+      expect(prompts[0]).toContain("Restore this drawing to the condition it was in");
+      expect(prompts[0]).toContain(PRESERVE);
+      expect(new Set(prompts).size).toBe(1);
+    });
+
+    it("leaves the must-stay-exactly sentence off Recreate only", () => {
+      expect(prompt({ resolvedImageKind: "other", changeAmount: "Just sharpen" })).toContain(
+        PRESERVE,
+      );
+      expect(
+        prompt({ resolvedImageKind: "other", changeAmount: "Sharpen and clean up" }),
+      ).toContain(PRESERVE);
+      const redraw = prompt({ resolvedImageKind: "other", changeAmount: "Recreate" });
+      expect(redraw).not.toContain(PRESERVE);
+      // The no-unrequested-text line still closes the prompt.
+      expect(redraw).toContain("Do not add any text, lettering");
+    });
   });
 
   it("flags allowBatch on exactly the single-image-in/single-image-out edit tools", () => {

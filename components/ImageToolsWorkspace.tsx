@@ -97,14 +97,6 @@ import {
   createUploadedImageRecord,
 } from "../lib/imageUtils";
 import {
-  detectImageKind,
-  IMAGE_KIND_FROM_USER_PARAM,
-  IMAGE_KIND_PARAM,
-  imageKindOption,
-  majorityImageKind,
-  type ImageKind,
-} from "../lib/imageKind";
-import {
   getReferenceConstraints,
   getToolReferenceMode,
   toolSupportsBatch,
@@ -762,107 +754,6 @@ function ImageToolsWorkspaceInner({
       cancelled = true;
     };
   }, [targetImageIdForMetadata]);
-
-  // The kind detector (lib/imageKind.ts) sets the Image Kind choice on every
-  // tool that has one, once per target image: the user's own choice then
-  // stands until they switch images.
-  const targetForKind = (() => {
-    if (!state.targetImageId) return null;
-    const target = state.history.find((item) => item.id === state.targetImageId);
-    if (!target || target.isEmptyBookSlot || !target.imageData) return null;
-    return target;
-  })();
-  const targetImageIdForKind = targetForKind?.id ?? null;
-  const targetImageDataForKind = targetForKind?.imageData ?? null;
-  const kindAppliedForImageIdRef = useRef<string | null>(null);
-  // True once the user has picked the Image Kind themselves. The run path
-  // treats their pick as covering every image of a batch, where a guess is
-  // re-checked per image (see resolveImageKind in lib/imageKind.ts).
-  const imageKindChosenByUserRef = useRef(false);
-  // How many times the user has picked the Image Kind. Detection is async, so a
-  // detector compares this with what it read before its await: a pick made while
-  // it was running wins over the guess it came back with.
-  const imageKindChoiceCountRef = useRef(0);
-  // Put a guessed kind on every tool that has the parameter. A guess replaces
-  // an earlier guess; the user's pick takes over from it until the next guess.
-  const applyImageKindGuess = useCallback((option: string) => {
-    imageKindChosenByUserRef.current = false;
-    setParamsByTool((prev) => {
-      let next = prev;
-      TOOLS.forEach((tool) => {
-        if (!tool.parameters.some((param) => param.name === IMAGE_KIND_PARAM)) return;
-        if (next[tool.id]?.[IMAGE_KIND_PARAM] === option) return;
-        next = { ...next, [tool.id]: { ...next[tool.id], [IMAGE_KIND_PARAM]: option } };
-      });
-      return next;
-    });
-  }, []);
-  useEffect(() => {
-    if (!targetImageIdForKind || !targetImageDataForKind) return;
-    if (kindAppliedForImageIdRef.current === targetImageIdForKind) return;
-    // Claim the image before the await: the effect re-runs while detection is in
-    // flight, and a second detector for the same image would guess over the
-    // first one's result.
-    kindAppliedForImageIdRef.current = targetImageIdForKind;
-    const choicesBeforeDetection = imageKindChoiceCountRef.current;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const kind = await detectImageKind(await ensureDataUrl(targetImageDataForKind));
-        if (cancelled || !kind) return;
-        if (imageKindChoiceCountRef.current !== choicesBeforeDetection) return;
-        applyImageKindGuess(imageKindOption(kind));
-      } catch {
-        // A source we cannot read keeps the choice as it is.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [targetImageIdForKind, targetImageDataForKind, applyImageKindGuess]);
-
-  // A batch runs over the ticked images rather than the one in the panel, so
-  // the choice shown for it is what most of the ticked images are.
-  const tickedIdsForKind = useMemo(
-    () => bookImageSlotIds.filter((id) => batchTickedIds.has(id)),
-    [bookImageSlotIds, batchTickedIds],
-  );
-  const kindAppliedForTicksRef = useRef<string | null>(null);
-  useEffect(() => {
-    const ticksKey = tickedIdsForKind.join(",");
-    if (!tickedIdsForKind.length) {
-      kindAppliedForTicksRef.current = null;
-      // The displayed Image Kind does not change when the ticks clear, so
-      // neither does whether it is the user's own pick; only a fresh guess
-      // replacing the value clears that (see applyImageKindGuess).
-      return;
-    }
-    if (kindAppliedForTicksRef.current === ticksKey) return;
-    kindAppliedForTicksRef.current = ticksKey;
-    if (imageKindChosenByUserRef.current) return;
-    const choicesBeforeDetection = imageKindChoiceCountRef.current;
-    let cancelled = false;
-    void (async () => {
-      const kinds: ImageKind[] = [];
-      for (const id of tickedIdsForKind) {
-        const record = stateRef.current.history.find((item) => item.id === id);
-        if (!record || record.isEmptyBookSlot || !record.imageData) continue;
-        try {
-          const kind = await detectImageKind(await ensureDataUrl(record.imageData));
-          if (cancelled) return;
-          if (kind) kinds.push(kind);
-        } catch {
-          // An image we cannot read does not get a vote.
-        }
-      }
-      if (cancelled || !kinds.length) return;
-      if (imageKindChoiceCountRef.current !== choicesBeforeDetection) return;
-      applyImageKindGuess(imageKindOption(majorityImageKind(kinds)));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [tickedIdsForKind, applyImageKindGuess]);
 
   const handleToggleBatchTick = useCallback(
     (incomingId: string) => {
@@ -2669,17 +2560,7 @@ function ImageToolsWorkspaceInner({
       trackEvent(GENERATE_EVENT, { ...common, ...properties });
     };
     try {
-      // Whether the Image Kind choice is the user's own decides whether the run
-      // re-checks each image's pixels (see resolveImageKind in lib/imageKind.ts).
-      // It travels beside the declared parameters, which are what the stored
-      // record keeps.
-      const result = await runToolOnImage({
-        ...args,
-        params: {
-          ...args.params,
-          [IMAGE_KIND_FROM_USER_PARAM]: imageKindChosenByUserRef.current ? "true" : "false",
-        },
-      });
+      const result = await runToolOnImage(args);
       report({
         result: "success",
         attemptNumber: ++generationAttemptCountRef.current,
@@ -3622,12 +3503,6 @@ function ImageToolsWorkspaceInner({
   }, []);
 
   const handleParamChange = useCallback((toolId: string, paramName: string, value: string) => {
-    // The Image Kind choice stops being a guess the moment the user sets it,
-    // and from then on it covers every image a batch runs over.
-    if (paramName === IMAGE_KIND_PARAM) {
-      imageKindChosenByUserRef.current = true;
-      imageKindChoiceCountRef.current += 1;
-    }
     setParamsByTool((prev) => ({
       ...prev,
       [toolId]: {

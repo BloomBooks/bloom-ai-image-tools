@@ -92,18 +92,15 @@ describe("which runs would spend money", () => {
 
   it("counts a normal tool on a catalog model", () => {
     expect(
-      toolRunCallsOpenRouter(
-        getTool("apply_localized_characters"),
-        "google/gemini-nano-banana-2.1",
-      ),
+      toolRunCallsOpenRouter(getTool("apply_localized_characters"), "google/gemini-nano-banana-3"),
     ).toBe(true);
   });
 
   it("does not count the browser-only tools or the local dummy model", () => {
     expect(
-      toolRunCallsOpenRouter(getTool("remove_background"), "google/gemini-nano-banana-2.1"),
+      toolRunCallsOpenRouter(getTool("remove_background"), "google/gemini-nano-banana-3"),
     ).toBe(false);
-    expect(toolRunCallsOpenRouter(getTool("pdf_to_images"), "google/gemini-nano-banana-2.1")).toBe(
+    expect(toolRunCallsOpenRouter(getTool("pdf_to_images"), "google/gemini-nano-banana-3")).toBe(
       false,
     );
     expect(

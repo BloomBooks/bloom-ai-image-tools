@@ -22,7 +22,6 @@ import {
 import type { ModelInfo, ToolDefinition } from "../../types";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
 
-const NANO_BANANA_2_1 = "google/gemini-nano-banana-2.1";
 const NANO_BANANA_3 = "google/gemini-nano-banana-3";
 const SUNBURST = "openai/gpt-image-2.5-sunburst";
 
@@ -66,20 +65,20 @@ describe("per-tool model resolution", () => {
 
   it("moves a choice saved on a replaced model to the model that replaced it", () => {
     const tool = getTool("generate_image");
-    expect(getModelInfoById("google/gemini-3.1-flash-image")).toBeNull();
-    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
-      NANO_BANANA_2_1,
-    );
-    expect(getModelInfoById("google/gemini-3-pro-image")).toBeNull();
-    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3-pro-image" })).toBe(
-      NANO_BANANA_3,
-    );
+    for (const removed of [
+      "google/gemini-3.1-flash-image",
+      "google/gemini-3-pro-image",
+      "google/gemini-nano-banana-2.1",
+    ]) {
+      expect(getModelInfoById(removed)).toBeNull();
+      expect(resolveToolModelId(tool, { generate_image: removed })).toBe(NANO_BANANA_3);
+    }
   });
 
   it("does not move a replaced model's choice onto a model the tool does not offer", () => {
     const tool: ToolDefinition = {
       ...getTool("generate_image"),
-      modelIds: [SUNBURST, NANO_BANANA_3],
+      modelIds: [SUNBURST, "openai/gpt-image-2.6-sunburst"],
     };
     expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
       SUNBURST,

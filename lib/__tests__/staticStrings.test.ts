@@ -5,7 +5,9 @@ import { collectL10nCalls } from "../collectL10nCalls";
 import { STATIC_IMAGE_EDITOR_STRINGS } from "../staticStrings";
 import { ALL_IMAGE_EDITOR_STRINGS } from "../allStrings";
 import { TOOLS } from "../../components/tools/tools-registry";
+import { toolOptionDescription, toolOptionDescriptionId } from "../../components/tools/toolStrings";
 import { NOT_TRANSLATED } from "../untranslated";
+import type { ToolParameter } from "../../types";
 
 const repoRoot = join(__dirname, "..", "..");
 
@@ -70,6 +72,31 @@ describe("the editor's string table", () => {
         expect(ALL_IMAGE_EDITOR_STRINGS[descriptionId]).toBe(tool.description);
       }
     }
+  });
+
+  it("includes each select option's tooltip, and looks it up under the same ID", () => {
+    const improveQuality = TOOLS.find((tool) => tool.id === "improve_quality")!;
+    const changeAmount = improveQuality.parameters.find((param) => param.name === "changeAmount")!;
+    const fakeL10n = (id: string, english: string) => `[${id}] ${english}`;
+
+    const id = toolOptionDescriptionId(improveQuality, changeAmount, "Recreate");
+    const english = changeAmount.optionDetails?.Recreate?.description;
+    expect(english).toBeTruthy();
+    expect(ALL_IMAGE_EDITOR_STRINGS[id]).toBe(english);
+    expect(toolOptionDescription(fakeL10n, improveQuality, changeAmount, "Recreate")).toBe(
+      `[${id}] ${english}`,
+    );
+    // An option with no description gets no tooltip and no table entry.
+    const plainSelect: ToolParameter = {
+      name: "plain",
+      label: "Plain",
+      type: "select",
+      options: ["One"],
+    };
+    expect(toolOptionDescription(fakeL10n, improveQuality, plainSelect, "One")).toBeUndefined();
+    expect(
+      toolOptionDescriptionId(improveQuality, plainSelect, "One") in ALL_IMAGE_EDITOR_STRINGS,
+    ).toBe(false);
   });
 
   it("leaves the strings Bloom decided not to translate out of the table", () => {

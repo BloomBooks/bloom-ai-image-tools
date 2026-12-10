@@ -7,7 +7,6 @@ import type {
 import type { OpenRouterResponseRecord } from "../services/openRouterService";
 import { TOOLS } from "../components/tools/tools-registry";
 import { createToolParamDefaults, fillArtStyleParams } from "../components/tools/toolParams";
-import { IMAGE_KIND_FROM_USER_PARAM, IMAGE_KIND_PARAM } from "./imageKind";
 import { createUploadedImageRecord, getImageDimensions, prepareImageBlob } from "./imageUtils";
 import { isLocalDummyModelOffered } from "./localModels";
 import { getModelInfoById } from "./modelsCatalog";
@@ -29,8 +28,7 @@ import { deriveToolRunOutput, type ToolRunOutput } from "./toolRunOutput";
  * references, plans the request and runs Improve Quality's scale-up, and
  * deriveToolRunOutput cuts pieces or encodes a GIF. Differences from Go: no
  * host book slot (so no container size or slot label), no analytics event,
- * nothing is added to history, and the Image Kind counts as the user's pick
- * exactly when `params` names it.
+ * and nothing is added to history.
  */
 export interface ModelEvalRunRequest {
   toolId: string;
@@ -178,10 +176,7 @@ export async function runModelEvalCase(
       toolModel,
       requiresEditImage,
       targetImage,
-      params: {
-        ...params,
-        [IMAGE_KIND_FROM_USER_PARAM]: request.params?.[IMAGE_KIND_PARAM] ? "true" : "false",
-      },
+      params,
       constrainedReferences: references.slice(0, max),
       reasoningByTool: request.reasoningLevel
         ? { ...context.reasoningByTool, [tool.id]: request.reasoningLevel }

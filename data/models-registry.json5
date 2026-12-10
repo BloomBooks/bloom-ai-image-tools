@@ -101,7 +101,11 @@
     // name; OpenRouter and Google's API both call it gemini-nano-banana-3.
     id: "google/gemini-nano-banana-3",
     // A tool that someone set to one of these keys runs on this entry instead.
-    replaces: ["google/gemini-3-pro-image"],
+    replaces: [
+      "google/gemini-3-pro-image",
+      "google/gemini-3.1-flash-image",
+      "google/gemini-nano-banana-2.1",
+    ],
     name: "Nano Banana 3",
     badge: "Great",
     description: "Good for changing an image. It leaves alone the parts you did not ask it to change. It can make a background truly transparent.",
@@ -146,66 +150,6 @@
       "4:1",
       "8:1",
     ],
-    // OpenRouter's GET /api/v1/images/models: input_references max 14. The
-    // count includes the image being edited.
-    maxInputImages: 14,
-    default: false,
-  },
-  {
-    // Nano Banana 2.1, Google's Flash-tier image model from October 2026 and
-    // the successor to Nano Banana 2 (Gemini 3.1 Flash Image).
-    id: "google/gemini-nano-banana-2.1",
-    // A tool that someone set to one of these keys runs on this entry instead.
-    replaces: ["google/gemini-3.1-flash-image"],
-    name: "Nano Banana 2.1",
-    badge: "Great",
-    // Measured 2026-12-07: a 1K image took about 8s, where Sunburst at "auto"
-    // took about 13s, and it cost $0.035, where Sunburst cost $0.0065.
-    description: "Faster than GPT Image 2.5 Sunburst, but costs more.",
-    // Measured against OpenRouter 2026-12-07 on chat/completions: a 1K image
-    // is 1120 output tokens at $30/M and cost $0.035, generation or edit
-    // (thinking "high" added 336 reasoning tokens, $0.002). 2K cost $0.051 and
-    // 4K $0.114. A run is priced at the size it asks for.
-    pricePerImageUsd: 0.035,
-    pricePerImageUsdBySize: { "1K": 0.035, "2K": 0.051, "4K": 0.114 },
-    // Measured the same day: 1K, 2K and 4K each returned an image of exactly
-    // that size (4096x4096 for 4K at 1:1).
-    maxImageSize: "4K",
-    sizeParameter: "image_config.image_size",
-    // Recommended for "Break Comic into Images", on the strength of its
-    // predecessor Gemini 3.1 Flash: edit-framed cleanup with Flash preserved
-    // the original artwork well (Pro tends to sanitize/redraw scenes), and the
-    // tool fetches captions in a separate text call, so a one-modality-per-turn
-    // limit doesn't matter. Keep reasoning at the model default for that tool —
-    // forced reasoning invites redraws.
-    // From GET /api/v1/images/models for this key: the same fourteen ratios as
-    // Gemini 3.1 Flash, including the four extreme ones.
-    supportedAspectRatios: [
-      "1:8",
-      "1:4",
-      "2:3",
-      "3:4",
-      "4:5",
-      "9:16",
-      "1:1",
-      "5:4",
-      "4:3",
-      "3:2",
-      "16:9",
-      "21:9",
-      "4:1",
-      "8:1",
-    ],
-    // Google documents two thinking levels for the 3.1 image models, "minimal"
-    // (the default) and "high", and OpenRouter forwards any effort it gets.
-    // Measured 2026-09-12 on Flash Lite: "low", "medium" and "high" each spent
-    // ~480 reasoning tokens (the same amount), while "none", "minimal" and no
-    // parameter at all spent 0. So the real dial has two positions, and that is
-    // all the picker offers: "default" is no thinking, "high" is thinking.
-    // GET /api/v1/models lists the same efforts for this key as for Gemini 3.1
-    // Flash ("high", "minimal", "none", default "minimal").
-    reasoningLevels: ["default", "high"],
-    initialReasoningLevel: "high",
     // OpenRouter's GET /api/v1/images/models: input_references max 14. The
     // count includes the image being edited.
     maxInputImages: 14,

@@ -203,8 +203,9 @@ export interface ScoreRecord {
   verdictBy?: string;
   scorerJudge?: number | null;
   checksPassed?: boolean;
-  minJudge?: number | null;
+  judgeThreshold?: number | null;
   judgeAsked?: boolean;
+  judgeRequest?: unknown;
 }
 
 /**
@@ -212,30 +213,32 @@ export interface ScoreRecord {
  * rating in place of the judge's score where there is one: the verdict is that
  * every check passed and the score reaches the tool's threshold. A verdict the
  * developer set comes from ratings.json and is applied after this. A run
- * awaits a judge when its case asks for one and it has neither the judge's
- * score nor a rating. scores.json from before the scorer kept its findings
+ * awaits a score when the scorer has not scored it, or when its case asks for
+ * a judge and it has neither the judge's score nor a rating. scores.json from before the scorer kept its findings
  * apart has the rating merged in: then a rated score is not the judge's, and
  * a verdict the developer set is not the scorer's.
  */
 export const scorerOwnResult = (
   score: ScoreRecord | undefined,
   rating: number | null = null,
-): { scorerPassed: boolean | null; judge: number | null; awaitingJudge: boolean } => {
+): { scorerPassed: boolean | null; judge: number | null; awaitingScore: boolean } => {
   if (score && typeof score.checksPassed === "boolean") {
     const judge = typeof score.scorerJudge === "number" ? score.scorerJudge : null;
     const value = rating ?? judge;
-    const reaches = score.minJudge == null || value === null || value >= score.minJudge;
+    const reaches = score.judgeThreshold == null || value === null || value >= score.judgeThreshold;
     return {
       scorerPassed: score.checksPassed && reaches,
       judge,
-      awaitingJudge: score.judgeAsked === true && value === null,
+      awaitingScore: score.judgeAsked === true && value === null,
     };
   }
+  if (!score) return { scorerPassed: null, judge: null, awaitingScore: true };
   return {
     scorerPassed:
-      typeof score?.passed === "boolean" && score.verdictBy !== "human" ? score.passed : null,
-    judge: typeof score?.judge === "number" && score.judgeBy !== "human" ? score.judge : null,
-    awaitingJudge: false,
+      typeof score.passed === "boolean" && score.verdictBy !== "human" ? score.passed : null,
+    judge: typeof score.judge === "number" && score.judgeBy !== "human" ? score.judge : null,
+    awaitingScore:
+      Boolean(score.judgeRequest) && typeof score.judge !== "number" && rating === null,
   };
 };
 
@@ -267,6 +270,7 @@ export const readReportRuns = (): ReportRun[] =>
       if (!r.tool || !r.model) return [];
       const score = scores.find((s) => s.folder === folder);
       const rating = ratings[folder];
+      const ratingValue = typeof rating?.rating === "number" ? rating.rating : null;
       return [
         {
           runId: summary.id,
@@ -277,8 +281,8 @@ export const readReportRuns = (): ReportRun[] =>
           costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
           seconds: typeof r.seconds === "number" ? r.seconds : null,
           error: r.error ?? (r.results?.length ? null : "no picture came back"),
-          ...scorerOwnResult(score, typeof rating?.rating === "number" ? rating.rating : null),
-          rating: typeof rating?.rating === "number" ? rating.rating : null,
+          ...scorerOwnResult(score, ratingValue),
+          rating: ratingValue,
           verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
         },
       ];

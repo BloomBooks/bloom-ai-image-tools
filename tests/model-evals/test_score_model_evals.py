@@ -190,14 +190,13 @@ class Summary(unittest.TestCase):
         self.assertEqual(list(summary), ["make", "gone"])
 
 
-
 class ApplyRatingTest(unittest.TestCase):
     IQ = {"tool": "improve_quality", "judge": "rubric"}
 
     def test_the_scorer_keeps_its_own_findings_beside_the_developers_rating(self):
         s = apply_rating({"judge": 9, "failures": []}, self.IQ, {"rating": 3, "verdict": "fail"})
         self.assertEqual(
-            (s["scorerJudge"], s["checksPassed"], s["minJudge"], s["judgeAsked"]), (9, True, 8, True)
+            (s["scorerJudge"], s["checksPassed"], s["judgeThreshold"], s["judgeAsked"]), (9, True, 8, True)
         )
         self.assertEqual((s["judge"], s["judgeBy"], s["passed"], s["verdictBy"]), (3, "human", False, "human"))
         self.assertEqual(s["failures"], ["judge 3 < 8"])
@@ -210,7 +209,7 @@ class ApplyRatingTest(unittest.TestCase):
 
     def test_a_tool_without_a_threshold_or_a_rubric_says_so(self):
         s = apply_rating({"failures": []}, {"tool": "change_text"}, {})
-        self.assertEqual((s["scorerJudge"], s["minJudge"], s["judgeAsked"]), (None, None, False))
+        self.assertEqual((s["scorerJudge"], s["judgeThreshold"], s["judgeAsked"]), (None, None, False))
 
 
 if __name__ == "__main__":

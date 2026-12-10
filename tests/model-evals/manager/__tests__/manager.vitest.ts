@@ -25,6 +25,7 @@ import {
   objectiveChecks,
   textProblems,
   inputsNote,
+  inputsVary,
   runInputs,
   scorerChecks,
   whatWasSent,
@@ -62,7 +63,6 @@ import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
 import {
-  inputsVary,
   differingSettings,
   EARLIER_PROMPT_HEADING,
   firstParagraph,
@@ -633,7 +633,7 @@ describe("the Models by tool report", () => {
     error: null,
     scorerPassed: true,
     judge: 7,
-    awaitingJudge: false,
+    awaitingScore: false,
     rating: null,
     verdict: null,
     ...over,
@@ -672,7 +672,7 @@ describe("the Models by tool report", () => {
   it("recommends no model while some of its runs still wait for a judge", () => {
     const models = summarizeByTool([
       run({ model: "a/one-judged", judge: 10, costUsd: 0.01 }),
-      run({ model: "a/one-judged", case: "c2", judge: null, awaitingJudge: true, costUsd: 0.01 }),
+      run({ model: "a/one-judged", case: "c2", judge: null, awaitingScore: true, costUsd: 0.01 }),
       run({ model: "b/all-judged", judge: 7, costUsd: 0.04 }),
       run({ model: "b/all-judged", case: "c2", judge: 7, costUsd: 0.04 }),
     ]).get("custom")!;
@@ -1547,13 +1547,13 @@ describe("closing the manager with edits not yet on disk", () => {
 });
 
 describe("the scorer's own result for the Models by tool report", () => {
-  const recorded = { checksPassed: true, minJudge: 8, judgeAsked: true, scorerJudge: 9 };
+  const recorded = { checksPassed: true, judgeThreshold: 8, judgeAsked: true, scorerJudge: 9 };
 
   it("keeps the judge's score, and judges the threshold by the rating there is now", () => {
     expect(scorerOwnResult({ ...recorded, judge: 3, judgeBy: "human" })).toEqual({
       scorerPassed: true,
       judge: 9,
-      awaitingJudge: false,
+      awaitingScore: false,
     });
     // A rating below the threshold fails the run, with no verdict set.
     expect(scorerOwnResult(recorded, 5).scorerPassed).toBe(false);
@@ -1563,28 +1563,39 @@ describe("the scorer's own result for the Models by tool report", () => {
   });
 
   it("waits for a judge only when the case asks for one and nobody has scored the run", () => {
-    expect(scorerOwnResult({ ...recorded, scorerJudge: null }).awaitingJudge).toBe(true);
-    expect(scorerOwnResult({ ...recorded, scorerJudge: null }, 7).awaitingJudge).toBe(false);
+    expect(scorerOwnResult({ ...recorded, scorerJudge: null }).awaitingScore).toBe(true);
+    expect(scorerOwnResult({ ...recorded, scorerJudge: null }, 7).awaitingScore).toBe(false);
     expect(
-      scorerOwnResult({ checksPassed: true, minJudge: null, judgeAsked: false, scorerJudge: null })
-        .awaitingJudge,
+      scorerOwnResult({
+        checksPassed: true,
+        judgeThreshold: null,
+        judgeAsked: false,
+        scorerJudge: null,
+      }).awaitingScore,
     ).toBe(false);
   });
 
   it("in scores from before that, leaves out a rating and a verdict that were the developer's", () => {
     expect(
       scorerOwnResult({ passed: false, judge: 3, judgeBy: "human", verdictBy: "human" }),
-    ).toEqual({ scorerPassed: null, judge: null, awaitingJudge: false });
+    ).toEqual({ scorerPassed: null, judge: null, awaitingScore: false });
     expect(scorerOwnResult({ passed: true, judge: 8, judgeBy: "agent" })).toEqual({
       scorerPassed: true,
       judge: 8,
-      awaitingJudge: false,
+      awaitingScore: false,
     });
+  });
+
+  it("says a run awaits a score when the scorer has not scored it, or its judge has not answered", () => {
     expect(scorerOwnResult(undefined)).toEqual({
       scorerPassed: null,
       judge: null,
-      awaitingJudge: false,
+      awaitingScore: true,
     });
+    const asked = { passed: true, judgeRequest: { prompt: "p", images: [] } };
+    expect(scorerOwnResult(asked).awaitingScore).toBe(true);
+    expect(scorerOwnResult(asked, 8).awaitingScore).toBe(false);
+    expect(scorerOwnResult({ ...asked, judge: 9, judgeBy: "agent" }).awaitingScore).toBe(false);
   });
 });
 
@@ -1609,11 +1620,13 @@ describe("text checks when the scorer read no text", () => {
 });
 
 describe("whether a case's runs were given the same pictures", () => {
-  const given = (...fixtures: string[]) => ({
-    run: { inputs: fixtures.map((fixture) => ({ fixture })) },
-  });
-  it("says they vary only when two runs recorded different pictures", () => {
-    expect(inputsVary([given("a.png"), given("a.png"), { run: {} }])).toBe(false);
+  const given = (...fixtures: string[]) =>
+    ({
+      run: { inputs: fixtures.map((fixture) => ({ file: fixture, label: fixture, fixture })) },
+    }) as Pick<Output, "run">;
+  it("says they vary when two runs recorded different pictures, or one recorded none", () => {
+    expect(inputsVary([given("a.png"), given("a.png")])).toBe(false);
+    expect(inputsVary([given("a.png"), { run: {} } as never])).toBe(true);
     expect(inputsVary([given("a.png"), given("b.png")])).toBe(true);
     expect(inputsVary([given("a.png", "ref.png"), given("a.png")])).toBe(true);
     expect(inputsVary([])).toBe(false);

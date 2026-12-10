@@ -24,11 +24,7 @@ export type AutosaveState =
  * first: an edit still waiting or being saved (the browser may cancel its
  * request as the page goes), or one that could not be saved.
  */
-export const closingCouldLoseEdits = (state: AutosaveState): boolean =>
-  state.kind === "waiting" ||
-  state.kind === "saving" ||
-  state.kind === "blocked" ||
-  state.kind === "failed";
+export const closingCouldLoseEdits = (state: AutosaveState): boolean => state.kind !== "saved";
 
 export interface AutosaverOptions<T> {
   /** What the file holds now, and its version. */

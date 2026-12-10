@@ -219,8 +219,11 @@ export interface ReportRun {
   scorerPassed: boolean | null;
   /** The scorer's judge score, before any rating of the developer's; null when not judged. */
   judge: number | null;
-  /** The run's case asks for a judge, and the run has neither the judge's score nor a rating. */
-  awaitingJudge: boolean;
+  /**
+   * The scorer has not scored the run, or its case asks for a judge and the run
+   * has neither the judge's score nor a rating.
+   */
+  awaitingScore: boolean;
   /** The developer's rating and verdict from ratings.json. */
   rating: number | null;
   verdict: "pass" | "fail" | null;
@@ -233,8 +236,8 @@ export interface ModelOnTool {
   cases: number;
   /** Runs that came back with an error or no picture. */
   errors: number;
-  /** Runs whose case asks for a judge, with neither the judge's score nor a rating yet. */
-  awaitingJudge: number;
+  /** Runs that the scorer has not scored, or that still wait for a judge's score or a rating. */
+  awaitingScore: number;
   /** Runs with a verdict (the developer's, else the scorer's), and how many of those passed. */
   checked: number;
   passed: number;
@@ -278,7 +281,7 @@ export const summarizeByTool = (runs: ReportRun[]): Map<string, ModelOnTool[]> =
           runs: list.length,
           cases: new Set(list.map((r) => r.case)).size,
           errors: list.length - ok.length,
-          awaitingJudge: list.filter((r) => r.awaitingJudge).length,
+          awaitingScore: list.filter((r) => r.awaitingScore).length,
           checked: verdicts.length,
           passed: verdicts.filter(Boolean).length,
           meanScore: mean(scores),
@@ -309,9 +312,9 @@ export const cheapestNearBest = (models: ModelOnTool[]): string | null => {
     (m) =>
       m.cases === mostCases &&
       m.meanScore !== null &&
-      // No run is still waiting for a judge, so a model cannot win on the few
-      // runs that have one. A case that asks for no judge waits for nothing.
-      m.awaitingJudge === 0 &&
+      // Every run has been scored and judged, so a model cannot win on the few
+      // runs that have a score. A case that asks for no judge waits for no judge.
+      m.awaitingScore === 0 &&
       m.errors === 0 &&
       m.passed === m.checked,
   );

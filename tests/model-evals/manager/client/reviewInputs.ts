@@ -259,8 +259,7 @@ export const describeFailure = (f: string): { label: string; detail?: string } =
       label: "Further from the clean original than a plain enlargement",
       detail: `SSIM ${m[1]}, where a plain enlargement gets ${m[2]}`,
     };
-  if (f === "could not read the result's text")
-    return { label: "The text reader could not read the picture" };
+  if (f === TEXT_NOT_READ) return { label: "The text reader could not read the picture" };
   if (f === "judge gave no score") return { label: "The AI judge gave no score" };
   return { label: f };
 };
@@ -286,15 +285,25 @@ export const judgeLines = (s: Score | undefined) => {
   return { cons, pros, notes };
 };
 
+/**
+ * Whether the runs were given different pictures, as each recorded them (a
+ * case's image or references can change between runs). A run that recorded
+ * none counts as different from one that did.
+ */
+export const inputsVary = (outputs: Pick<Output, "run">[]) => {
+  const given = (o: Pick<Output, "run">) =>
+    JSON.stringify(o.run?.inputs?.map((i) => i.fixture) ?? []);
+  return outputs.some((o) => given(o) !== given(outputs[0]));
+};
+
 /** The note under a group's pictures, when they may not be what every run was given. */
 export const inputsNote = (runId: string, outputs: Output[], c: EvalCase | undefined) => {
   if (!outputs.length) return undefined;
   if (!runInputs(runId, outputs[0], c).recorded)
     return "These runs saved no copy of their pictures; these are the case's pictures as they are now.";
-  const given = (o: Output) => JSON.stringify(o.run?.inputs?.map((i) => i.fixture) ?? []);
-  return outputs.every((o) => given(o) === given(outputs[0]))
-    ? undefined
-    : "These runs were given different pictures; open a run to see its own.";
+  return inputsVary(outputs)
+    ? "These runs were given different pictures; open a run to see its own."
+    : undefined;
 };
 
 /** One text that a result's text checks found wrong, and what the review shows for it. */

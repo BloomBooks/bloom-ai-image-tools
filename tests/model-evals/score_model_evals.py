@@ -572,24 +572,21 @@ def apply_rating(s, case, rating):
     the scorer's. The scorer's own findings are kept apart from the rating, because the Model
     Evals Manager applies ratings.json itself and a rating can change or be cleared later:
     scorerJudge is the judge's score, checksPassed whether every check but the judge's
-    threshold passed, minJudge that threshold (None when the tool has none), and judgeAsked
+    threshold passed, judgeThreshold that threshold (None when the tool has none), and judgeAsked
     whether the case asks for a judge at all."""
-
-    def judge_failures(judge):
-        if case["tool"] == "improve_quality" and judge is not None and judge < IMPROVE_QUALITY_MIN_JUDGE:
-            return [f"judge {judge} < {IMPROVE_QUALITY_MIN_JUDGE}"]
-        return []
 
     s["scorerJudge"] = s.get("judge")
     s["checksPassed"] = not s["failures"]
-    s["minJudge"] = IMPROVE_QUALITY_MIN_JUDGE if case["tool"] == "improve_quality" else None
+    s["judgeThreshold"] = IMPROVE_QUALITY_MIN_JUDGE if case["tool"] == "improve_quality" else None
     s["judgeAsked"] = bool(case.get("judge"))
     if rating.get("rating") is not None:
         s["judge"] = int(rating["rating"])
         s["judgeBy"] = "human"
         if rating.get("note"):
             s["judgeProblems"] = rating["note"]
-    s["failures"] += judge_failures(s.get("judge"))
+    judge = s.get("judge")
+    if case["tool"] == "improve_quality" and judge is not None and judge < IMPROVE_QUALITY_MIN_JUDGE:
+        s["failures"].append(f"judge {judge} < {IMPROVE_QUALITY_MIN_JUDGE}")
     s["passed"] = not s["failures"]
     if rating.get("verdict") in ("pass", "fail"):
         s["passed"] = rating["verdict"] == "pass"

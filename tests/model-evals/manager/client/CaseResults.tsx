@@ -35,13 +35,12 @@ import {
   useRatingKeys,
   Viewer,
 } from "./reviewParts";
-import { inputsNote, runInputs, whatWasSent, type Output } from "./reviewInputs";
+import { inputsNote, inputsVary, runInputs, whatWasSent, type Output } from "./reviewInputs";
 import { RunProgress } from "./RunsTab";
 import {
   differingSettings,
   groupIntoSections,
   improveQualityOptions,
-  inputsVary,
   runSettings,
   summarizeRuns,
   VARIES,
@@ -565,14 +564,18 @@ export const CaseResults = ({
   };
 
   // Reload the list as each run of the case finishes, so its pictures show at
-  // once, and let the case list update its counts of results.
+  // once. The case list's counts are read again once, when the whole run is
+  // over, since that reads every run folder.
   const doneSeen = useRef(-1);
+  const runOver = useRef(false);
   const onProgress = (p: { done: number; run: { state: string } }) => {
     if (p.done !== doneSeen.current) {
       doneSeen.current = p.done;
       load();
-      onResultsChanged?.();
     }
+    const over = p.run.state !== "running";
+    if (over && !runOver.current) onResultsChanged?.();
+    runOver.current = over;
   };
 
   // The newest run folder's details open, in the first group that has it.

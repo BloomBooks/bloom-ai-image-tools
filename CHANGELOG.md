@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Improve Quality has a How Much to Do setting, and no longer asks what kind of picture it is
+
+  Before this change, Improve Quality asked for the Image Kind (Line Drawing, Illustration or
+  Photo) and sent one prompt for everything but a line drawing. It now checks each picture's
+  pixels to tell a black-and-white line drawing from everything else, and a new How Much to Do
+  menu picks the prompt for everything else: "Just sharpen" makes the picture larger and sharper
+  and changes nothing else; "Sharpen and clean up" (the default) also removes what printing or
+  scanning added, such as specks, stains, yellowed paper and blur; "Recreate" makes the picture
+  again in the same style, for very rough or tiny pictures. Each option has a tooltip, with new
+  localization IDs of the form
+  `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>.Description`.
+
 - A new art style, "Black & White for Printing", for a colored book that will be printed on an
   ordinary black-and-white printer or photocopier
 

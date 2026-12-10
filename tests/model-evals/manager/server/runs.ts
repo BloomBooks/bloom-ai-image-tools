@@ -242,8 +242,13 @@ export const scorerOwnResult = (
   };
 };
 
-/** Every run in every run folder, with its scores and ratings, for the Models by tool report. */
-export const readReportRuns = (): ReportRun[] =>
+/**
+ * Every run in every run folder, with its scores and ratings, for the Models by
+ * tool report. Only a run of a case in scorableCases (the cases.json cases the
+ * scorer scores: those not disabled) can await a score, since the scorer never
+ * scores the others.
+ */
+export const readReportRuns = (scorableCases: ReadonlySet<string>): ReportRun[] =>
   listRuns().flatMap((summary) => {
     const detail = readRunDetail(summary.id);
     const scores =
@@ -271,17 +276,20 @@ export const readReportRuns = (): ReportRun[] =>
       const score = scores.find((s) => s.folder === folder);
       const rating = ratings[folder];
       const ratingValue = typeof rating?.rating === "number" ? rating.rating : null;
+      const caseId = r.case ?? folder.split("--")[0];
+      const own = scorerOwnResult(score, ratingValue);
       return [
         {
           runId: summary.id,
           folder,
-          case: r.case ?? folder.split("--")[0],
+          case: caseId,
           tool: r.tool,
           model: r.model,
           costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
           seconds: typeof r.seconds === "number" ? r.seconds : null,
           error: r.error ?? (r.results?.length ? null : "no picture came back"),
-          ...scorerOwnResult(score, ratingValue),
+          ...own,
+          awaitingScore: own.awaitingScore && scorableCases.has(caseId),
           rating: ratingValue,
           verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
         },

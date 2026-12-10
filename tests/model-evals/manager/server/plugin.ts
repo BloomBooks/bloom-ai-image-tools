@@ -223,8 +223,11 @@ export const modelEvalsManagerPlugin = (): Plugin => {
       return sendJson(res, 200, { runId });
     }
     if (route === "run" && method === "GET") return sendJson(res, 200, readRunDetail(q("run")));
-    if (route === "report/runs" && method === "GET")
-      return sendJson(res, 200, { runs: readReportRuns() });
+    if (route === "report/runs" && method === "GET") {
+      const { cases } = readCasesFile(casesFile());
+      const scorable = new Set(cases.filter((c) => !c.disabled).map((c) => c.id));
+      return sendJson(res, 200, { runs: readReportRuns(scorable) });
+    }
     if (route === "run/text-locations" && method === "POST") {
       const runDir = resolveRunDir(q("run"));
       const body = (await readBody(req)) as { folder?: unknown; texts?: unknown };

@@ -58,7 +58,13 @@ import { parseLocations } from "../server/textLocate";
 import type { CaseReviewSummary, RunJson, Score } from "../client/api";
 import { caseListed, firstCaseToOpen } from "../client/CasesTab";
 import { isModelEvalsDataPath } from "../server/plugin";
-import { readCaseHistory, readJobs, readReviewSummary, scorerOwnResult } from "../server/runs";
+import {
+  readCaseHistory,
+  readJobs,
+  readReportRuns,
+  readReviewSummary,
+  scorerOwnResult,
+} from "../server/runs";
 import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
@@ -774,6 +780,24 @@ describe("a case's runs from every run folder", () => {
     expect(history.map((f) => f.id)).toEqual(["model-evals/newer", "model-evals/older"]);
     expect(history[0].runs.map((r) => r.folder)).toEqual([runFolderName("infographic", "y/n", 1)]);
     expect(Object.keys(history[0].ratings)).toEqual([runFolderName("infographic", "y/n", 1)]);
+  });
+
+  it("has an unscored run await a score only while the scorer still scores its case", () => {
+    for (const caseId of ["kept", "deleted"]) {
+      const dir = path.join(temp, "model-evals", "run", runFolderName(caseId, "x/m", 1));
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "run.json"),
+        JSON.stringify({ case: caseId, tool: "improve_quality", model: "x/m", results: [{}] }),
+      );
+    }
+
+    const runs = readReportRuns(new Set(["kept"]));
+
+    expect(Object.fromEntries(runs.map((r) => [r.case, r.awaitingScore]))).toEqual({
+      kept: true,
+      deleted: false,
+    });
   });
 
   it("counts each case's results and reviews across folders, a lone pass or fail included", () => {

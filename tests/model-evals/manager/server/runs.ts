@@ -244,9 +244,9 @@ export const scorerOwnResult = (
 
 /**
  * Every run in every run folder, with its scores and ratings, for the Models by
- * tool report. Only a run of a case in scorableCases (the cases.json cases the
- * scorer scores: those not disabled) can await a score, since the scorer never
- * scores the others.
+ * tool report: only runs of a case in scorableCases (the cases in the repo's
+ * cases.json that are not disabled, which are the cases the scorer scores), so
+ * the report compares models on the same cases that the scorer does.
  */
 export const readReportRuns = (scorableCases: ReadonlySet<string>): ReportRun[] =>
   listRuns().flatMap((summary) => {
@@ -272,12 +272,11 @@ export const readReportRuns = (scorableCases: ReadonlySet<string>): ReportRun[] 
         error?: string | null;
         results?: unknown[];
       };
-      if (!r.tool || !r.model) return [];
+      const caseId = r.case ?? folder.split("--")[0];
+      if (!r.tool || !r.model || !scorableCases.has(caseId)) return [];
       const score = scores.find((s) => s.folder === folder);
       const rating = ratings[folder];
       const ratingValue = typeof rating?.rating === "number" ? rating.rating : null;
-      const caseId = r.case ?? folder.split("--")[0];
-      const own = scorerOwnResult(score, ratingValue);
       return [
         {
           runId: summary.id,
@@ -288,8 +287,7 @@ export const readReportRuns = (scorableCases: ReadonlySet<string>): ReportRun[] 
           costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
           seconds: typeof r.seconds === "number" ? r.seconds : null,
           error: r.error ?? (r.results?.length ? null : "no picture came back"),
-          ...own,
-          awaitingScore: own.awaitingScore && scorableCases.has(caseId),
+          ...scorerOwnResult(score, ratingValue),
           rating: ratingValue,
           verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
         },

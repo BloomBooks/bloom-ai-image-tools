@@ -224,7 +224,8 @@ export const modelEvalsManagerPlugin = (): Plugin => {
     }
     if (route === "run" && method === "GET") return sendJson(res, 200, readRunDetail(q("run")));
     if (route === "report/runs" && method === "GET") {
-      const { cases } = readCasesFile(casesFile());
+      // The scorer reads the repo's cases.json, whichever file this page edits.
+      const { cases } = readCasesFile(repoCasesFile());
       const scorable = new Set(cases.filter((c) => !c.disabled).map((c) => c.id));
       return sendJson(res, 200, { runs: readReportRuns(scorable) });
     }

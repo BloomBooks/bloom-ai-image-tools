@@ -782,7 +782,7 @@ describe("a case's runs from every run folder", () => {
     expect(Object.keys(history[0].ratings)).toEqual([runFolderName("infographic", "y/n", 1)]);
   });
 
-  it("has an unscored run await a score only while the scorer still scores its case", () => {
+  it("reports only the runs of cases that the scorer still scores", () => {
     for (const caseId of ["kept", "deleted"]) {
       const dir = path.join(temp, "model-evals", "run", runFolderName(caseId, "x/m", 1));
       fs.mkdirSync(dir, { recursive: true });
@@ -794,10 +794,7 @@ describe("a case's runs from every run folder", () => {
 
     const runs = readReportRuns(new Set(["kept"]));
 
-    expect(Object.fromEntries(runs.map((r) => [r.case, r.awaitingScore]))).toEqual({
-      kept: true,
-      deleted: false,
-    });
+    expect(runs.map((r) => [r.case, r.awaitingScore])).toEqual([["kept", true]]);
   });
 
   it("counts each case's results and reviews across folders, a lone pass or fail included", () => {

@@ -1,5 +1,5 @@
-// The pieces of reviewing results that the Review tab and a case's Results
-// share: the rating card, the full-size viewer, the rating keys, the inputs
+// The pieces of reviewing results that a case's Results pane uses: the
+// rating card, the full-size viewer, the rating keys, the inputs
 // strip and the case's details. A rating is saved to ratings.json in the run
 // folder of the result it rates.
 
@@ -20,13 +20,36 @@ import { MODEL_CATALOG } from "../../../../lib/modelsCatalog";
 import type { EvalCase } from "../shared/caseModel";
 import type { Rating } from "../shared/runModel";
 import { runFileUrl, type RunJson, type Score } from "./api";
-import { checkerboard } from "./categoryStyle";
-import { JUDGE_CHECK, type Output, type ViewerImage } from "./reviewInputs";
+import { checkerboard } from "./sectionStyle";
+import {
+  costAndTime,
+  JUDGE_CHECK,
+  judgeLines,
+  objectiveChecks,
+  PICTURE_CHECK,
+  scorerChecks,
+  textProblems,
+  type Output,
+  type ViewerImage,
+} from "./reviewInputs";
+import SearchIcon from "@mui/icons-material/Search";
 import { MagnifiedImage } from "./Magnifier";
+import { AUTOSAVE_DELAY_MS } from "./autosave";
+import { TextCompare } from "./TextCompare";
 
 export const EMPTY: Rating = { rating: null, verdict: null, note: "" };
 
 export const modelName = (id: string) => MODEL_CATALOG.find((m) => m.id === id)?.name ?? id;
+
+/**
+ * The model a run used, for its card. A run whose `model` is an experiment's
+ * label rather than a model id still names the model it recorded, before the label.
+ */
+export const runModelName = (run: Pick<RunJson, "model" | "modelRecorded">): string => {
+  if (MODEL_CATALOG.some((m) => m.id === run.model)) return modelName(run.model);
+  const recorded = [...new Set(run.modelRecorded ?? [])];
+  return recorded.length ? `${recorded.map(modelName).join(", ")} · ${run.model}` : run.model;
+};
 
 export const outputImages = (runId: string, folder: string, run: RunJson | null) => {
   const results = run?.results ?? [];
@@ -144,7 +167,7 @@ export const Viewer = ({
       >
         <Tooltip title={output.folder}>
           <Typography variant="subtitle2">
-            {title} · {output.run ? modelName(output.run.model) : "?"} #{output.run?.repeat ?? "?"}
+            {title} · {output.run ? runModelName(output.run) : "?"} #{output.run?.repeat ?? "?"}
           </Typography>
         </Tooltip>
         <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, v) => v && setMode(v)}>
@@ -279,6 +302,95 @@ export const useRatingKeys = <O extends Output>({
   return { moveFocus };
 };
 
+const MARK = { fail: "✗", con: "−", pro: "+", pass: "✓", note: "•", unchecked: "○" } as const;
+
+const NoteLine = ({
+  mark,
+  color,
+  text,
+  detail,
+}: {
+  mark: string;
+  color: string;
+  text: string;
+  detail?: string;
+}) => (
+  <Box sx={{ display: "flex", gap: 0.75, alignItems: "baseline" }}>
+    <Box
+      component="span"
+      sx={{ color, fontWeight: 700, width: "1em", flexShrink: 0, textAlign: "center" }}
+    >
+      {mark}
+    </Box>
+    <Box sx={{ minWidth: 0 }}>
+      <Box component="span" sx={{ color }}>
+        {text}
+      </Box>
+      {detail && (
+        <Box sx={{ color: "text.secondary", fontSize: 11.5, wordBreak: "break-word" }}>
+          {detail}
+        </Box>
+      )}
+    </Box>
+  </Box>
+);
+
+/**
+ * What is known about one result, a finding per line: the automatic checks it
+ * failed, the AI judge's problems, the judge's strengths, then the checks it
+ * passed. A check's line starts with ✗ or ✓, the judge's with − or +.
+ */
+const ResultNotes = ({ c, score }: { c: EvalCase | undefined; score: Score | undefined }) => {
+  if (!score) return null;
+  const checks = objectiveChecks(c, score);
+  const { cons, pros, notes } = judgeLines(score);
+  const facts = scoreFacts(score);
+  return (
+    <Box
+      sx={{
+        fontSize: 12.5,
+        lineHeight: 1.45,
+        display: "flex",
+        flexDirection: "column",
+        gap: 0.4,
+        // About ten lines; a longer list scrolls.
+        maxHeight: "15.5em",
+        overflowY: "auto",
+        flexShrink: 0,
+        pr: 0.5,
+      }}
+      data-testid="result-notes"
+    >
+      {checks
+        .filter((l) => l.passed === false)
+        .map((l, i) => (
+          <NoteLine key={`f${i}`} mark={MARK.fail} color={FAIL} text={l.label} detail={l.detail} />
+        ))}
+      {cons.map((t, i) => (
+        <NoteLine key={`c${i}`} mark={MARK.con} color={FAIL} text={t} />
+      ))}
+      {notes.map((t, i) => (
+        <NoteLine key={`n${i}`} mark={MARK.note} color="text.secondary" text={t} />
+      ))}
+      {pros.map((t, i) => (
+        <NoteLine key={`p${i}`} mark={MARK.pro} color={PASS} text={t} />
+      ))}
+      {checks
+        // Every scored result with a picture passes this one, so only its failure is news.
+        .filter((l) => l.passed !== false && l.label !== PICTURE_CHECK.label)
+        .map((l, i) => (
+          <NoteLine
+            key={`s${i}`}
+            mark={l.passed ? MARK.pass : MARK.unchecked}
+            color={l.passed ? PASS : "text.secondary"}
+            text={l.passed ? l.label : `${l.label} (not judged yet, so not checked)`}
+          />
+        ))}
+      {facts && <Box sx={{ color: "text.secondary", fontSize: 11, mt: 0.25 }}>{facts}</Box>}
+    </Box>
+  );
+};
+
 export const RatingCard = ({
   output,
   rating,
@@ -287,11 +399,17 @@ export const RatingCard = ({
   onOpen,
   onRate,
   noteRef,
-  checks,
+  c,
+  runId,
+  settings = [],
 }: {
   output: Output;
-  /** What the scorer checks for this case (scorerChecks), for its badge. */
-  checks: string[];
+  /** Settings of this run that differ from other runs beside it, for its title. */
+  settings?: { key: string; label: string; value: string }[];
+  /** The run folder the result is in, for finding its failed text. */
+  runId: string;
+  /** The case, for what the scorer checks and what the AI judge scored. */
+  c: EvalCase | undefined;
   rating: Rating;
   focused: boolean;
   onFocus: () => void;
@@ -301,17 +419,34 @@ export const RatingCard = ({
 }) => {
   const [note, setNote] = useState(rating.note);
   useEffect(() => setNote(rating.note), [rating.note]);
-  const card = useRef<HTMLDivElement>(null);
+  // The note saves as it is typed, once the typing pauses.
+  const latestRate = useRef({ rating, onRate });
+  latestRate.current = { rating, onRate };
   useEffect(() => {
-    if (focused) card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (note === latestRate.current.rating.note) return;
+    const timer = window.setTimeout(() => {
+      const { rating: now, onRate: save } = latestRate.current;
+      if (note !== now.note) save({ ...now, note });
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+  const card = useRef<HTMLDivElement>(null);
+  // Brings the card into view when the rating keys move to it. A card that is
+  // focused as it appears (the first card, when a case opens) is left where it
+  // is, so that a case opens at the top of its pane.
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (focused && mounted.current)
+      card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    mounted.current = true;
   }, [focused]);
   const run = output.run;
   const s = output.score;
   const autoPassed = s?.passed;
-  const findings = [
-    ...(s?.failures ?? []),
-    ...(s?.judgeProblems ? [`Judge: ${s.judgeProblems}`] : []),
-  ];
+  const checks = scorerChecks(c);
+  const judgeRubric = c?.judge;
+  const hasTextProblems = textProblems(s).length > 0;
+  const [comparingText, setComparingText] = useState(false);
   return (
     <Box
       ref={card}
@@ -335,11 +470,27 @@ export const RatingCard = ({
           title={`${run?.model ?? "unknown model"} · ${output.folder}`}
           placement="top-start"
         >
-          <Typography sx={{ fontSize: 14, fontWeight: 600, flex: 1, minWidth: 0 }} noWrap>
-            {run ? modelName(run.model) : output.folder}
+          {/* Wraps rather than cut off: what tells two cards apart is often at the end. */}
+          <Typography
+            sx={{ fontSize: 14, fontWeight: 600, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
+            data-testid="card-title"
+          >
+            {run ? runModelName(run) : output.folder}
             <Box component="span" sx={{ color: "text.secondary", fontWeight: 400, ml: 0.75 }}>
               #{run?.repeat ?? "?"}
             </Box>
+            {settings.map((s) => (
+              <Box
+                key={s.key}
+                component="span"
+                sx={{ display: "block", fontWeight: 400, fontSize: 12.5, color: "text.secondary" }}
+              >
+                {s.label}:{" "}
+                <Box component="span" sx={{ color: "text.primary" }}>
+                  {s.value}
+                </Box>
+              </Box>
+            ))}
           </Typography>
         </Tooltip>
         <Typography
@@ -347,8 +498,7 @@ export const RatingCard = ({
           color="text.secondary"
           sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
         >
-          {run?.costUsd !== undefined ? `$${run.costUsd.toFixed(3)}` : "$?"} ·{" "}
-          {run?.seconds !== undefined ? `${run.seconds.toFixed(0)} s` : "? s"}
+          {costAndTime(run)}
         </Typography>
       </Box>
       <Box
@@ -387,25 +537,19 @@ export const RatingCard = ({
             {run?.error ?? "No picture saved."}
           </Typography>
         )}
+      </Box>
+      {/* Below the picture, never over it, and always one line tall so the
+          rating rows of a row of cards line up. */}
+      <Box sx={{ display: "flex", gap: 0.5, minHeight: 20 }} data-testid="score-badges">
         {s && (
-          <Box
-            sx={{
-              position: "absolute",
-              left: 8,
-              top: 8,
-              display: "flex",
-              gap: 0.5,
-              pointerEvents: "none",
-            }}
-          >
-            {/* With nothing to measure, a pass says only that a picture came
-                back, so it is not shown; a failure still is. */}
-            {(checks.length > 0 || !autoPassed) && (
+          <>
+            {/* Only a failure is shown; a pass is what the reviewer expects. */}
+            {!autoPassed && (
               <Tooltip
                 placement="bottom-start"
                 title={
                   <Box>
-                    <Box sx={{ fontWeight: 600, mb: 0.5 }}>The scorer checks that:</Box>
+                    <Box sx={{ fontWeight: 600, mb: 0.5 }}>The automatic checks:</Box>
                     {["A picture came back", ...checks].map((check) => (
                       <Box key={check}>
                         • {check}
@@ -419,83 +563,90 @@ export const RatingCard = ({
                         Your pass or fail replaced its verdict.
                       </Box>
                     )}
+                    {hasTextProblems && (
+                      <Box sx={{ mt: 0.5, fontWeight: 600 }}>
+                        Click to compare the text with what was expected.
+                      </Box>
+                    )}
                   </Box>
                 }
               >
                 <Box
                   data-testid="scorer-badge"
+                  component={hasTextProblems ? "button" : "div"}
+                  onClick={
+                    hasTextProblems
+                      ? (e: React.MouseEvent) => {
+                          e.stopPropagation();
+                          setComparingText(true);
+                        }
+                      : undefined
+                  }
                   sx={{
-                    pointerEvents: "auto",
-                    cursor: "help",
+                    all: "unset",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 0.5,
+                    whiteSpace: "nowrap",
+                    cursor: hasTextProblems ? "pointer" : "help",
+                    "&:focus-visible": { outline: `2px solid ${FOCUS}` },
                     px: 0.75,
                     borderRadius: 1,
                     fontSize: 11.5,
                     fontWeight: 700,
                     lineHeight: "20px",
                     color: "#10151a",
-                    background: autoPassed ? PASS : FAIL,
-                    boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
+                    background: FAIL,
                   }}
                 >
-                  {autoPassed ? "scorer pass" : "scorer fail"}
+                  Failed automatic checks
+                  {hasTextProblems && <SearchIcon sx={{ fontSize: 15 }} />}
                 </Box>
               </Tooltip>
             )}
             {s.judge !== undefined && (
-              <Box
-                sx={{
-                  px: 0.75,
-                  borderRadius: 1,
-                  fontSize: 11.5,
-                  fontWeight: 600,
-                  lineHeight: "20px",
-                  color: "#fff",
-                  background: "rgba(10,14,18,0.78)",
-                  fontVariantNumeric: "tabular-nums",
-                  boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
-                }}
+              <Tooltip
+                placement="bottom-start"
+                title={
+                  <Box>
+                    <Box sx={{ fontWeight: 600, mb: 0.5 }}>What the AI judge scored:</Box>
+                    {judgeRubric ?? "This case has no rubric now."}
+                    {typeof s.judgeBy === "string" && (
+                      <Box sx={{ mt: 0.5, opacity: 0.8 }}>Judged by {s.judgeBy}.</Box>
+                    )}
+                  </Box>
+                }
               >
-                judge {s.judge}/10
-              </Box>
+                <Box
+                  data-testid="judge-badge"
+                  sx={{
+                    cursor: "help",
+                    px: 0.75,
+                    borderRadius: 1,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    lineHeight: "20px",
+                    color: "#fff",
+                    background: "rgba(255,255,255,0.1)",
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  AI judge: {s.judge}/10
+                </Box>
+              </Tooltip>
             )}
-          </Box>
+          </>
         )}
       </Box>
+      {comparingText && (
+        <TextCompare runId={runId} output={output} onClose={() => setComparingText(false)} />
+      )}
       {run?.error && output.images.length > 0 && (
         <Typography variant="caption" sx={{ color: FAIL }}>
           {run.error}
         </Typography>
       )}
-      {/* Always two lines tall, so the rating rows of a row of cards line up. */}
-      <Box sx={{ height: "2.9em", fontSize: 12, lineHeight: 1.45 }}>
-        {(findings.length > 0 || (s && scoreFacts(s))) && (
-          <Tooltip
-            placement="bottom-start"
-            title={
-              <Box>
-                {findings.map((f, i) => (
-                  <Box key={i}>{f}</Box>
-                ))}
-                {s && scoreFacts(s) && <Box sx={{ mt: 0.5, opacity: 0.8 }}>{scoreFacts(s)}</Box>}
-              </Box>
-            }
-          >
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{
-                display: "-webkit-box",
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: "vertical",
-                overflow: "hidden",
-                minHeight: 0,
-              }}
-            >
-              {findings.length ? findings.join(" · ") : s && scoreFacts(s)}
-            </Typography>
-          </Tooltip>
-        )}
-      </Box>
+      <ResultNotes c={c} score={s} />
       <Box
         sx={{
           display: "grid",
@@ -630,13 +781,15 @@ export const ParamChips = ({ c }: { c: EvalCase }) => {
   );
 };
 
-/** The text a tool was given (its prompt or instructions), if the case sets one. */
-export const promptOf = (c: EvalCase) => {
+/**
+ * What a person would have typed into the tool for this case: each text field
+ * the case fills, with the field's label, in the order the tool shows them.
+ */
+export const typedTexts = (c: EvalCase) => {
   const tool = TOOLS.find((t) => t.id === c.tool);
-  const param = tool?.parameters.find(
-    (p) => (p.type === "textarea" || p.type === "text") && c.params?.[p.name],
-  );
-  return param ? { label: param.label, text: c.params![param.name] } : null;
+  return (tool?.parameters ?? [])
+    .filter((p) => (p.type === "textarea" || p.type === "text") && c.params?.[p.name])
+    .map((p) => ({ label: p.label, text: c.params![p.name] }));
 };
 
 /** The pictures the runs were given, laid out in a row above the results. */

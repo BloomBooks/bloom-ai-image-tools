@@ -1,10 +1,12 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  caseHeading,
   caseTitle,
-  caseToolLine,
+  groupCasesByTool,
+  slugOf,
   lineEndingOf,
   serializeCases,
   validateCases,
@@ -15,6 +17,13 @@ import {
 } from "../shared/caseModel";
 import {
   caseInputs,
+  costAndTime,
+  cropBackground,
+  describeFailure,
+  judgeLines,
+  JUDGE_CHECK,
+  objectiveChecks,
+  textProblems,
   inputsNote,
   runInputs,
   scorerChecks,
@@ -22,11 +31,17 @@ import {
   type Output,
 } from "../client/reviewInputs";
 import {
+  cheapestNearBest,
   estimateCost,
   mergeRating,
   parseRating,
+  jobLabel,
+  parseJobLabel,
   parseRunFolderName,
   runFolderName,
+  runsOfCase,
+  summarizeByTool,
+  type ReportRun,
 } from "../shared/runModel";
 import {
   fixturePathFor,
@@ -36,16 +51,38 @@ import {
   saveCasesFile,
   saveRating,
 } from "../server/files";
+import { TOOLS } from "../../../../components/tools/tools-registry";
+import { setRecommendedModelIds } from "../server/toolDefaults";
+import { parseLocations } from "../server/textLocate";
+import type { CaseReviewSummary, RunJson, Score } from "../client/api";
+import { caseListed, firstCaseToOpen } from "../client/CasesTab";
 import { isModelEvalsDataPath } from "../server/plugin";
 import { readCaseHistory, readJobs, readReviewSummary } from "../server/runs";
+import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
+import {
+  differingSettings,
+  EARLIER_PROMPT_HEADING,
+  firstParagraph,
+  groupIntoSections,
+  improveQualityOptions,
+  LINE_DRAWING_HEADING,
+  NO_PROMPT_HEADING,
+  NOT_SET,
+  resultSectionsOf,
+  runSettings,
+  sectionOfPrompt,
+  summarizeRuns,
+  VARIES,
+  type RunSetting,
+} from "../client/resultSections";
+import { createAutosaver, type AutosaveState } from "../client/autosave";
 
 const repoCasesFile = path.resolve(__dirname, "..", "..", "cases.json");
 
 const base = (overrides: Partial<EvalCase> = {}): EvalCase => ({
   id: "edit-one",
-  category: "edit",
   tool: "custom",
   params: { prompt: "make it red" },
   image: "fixtures/a.png",
@@ -62,29 +99,102 @@ const errorsOf = (
     .filter((p) => p.severity === "error")
     .map((p) => `${p.caseId ?? p.caseIndex}:${p.field ?? ""}`);
 
-describe("caseToolLine", () => {
-  it("leaves out a tool title that repeats the category heading", () => {
-    expect(caseToolLine({ category: "improve-quality" }, "Improve Quality")).toBeUndefined();
+describe("groupCasesByTool", () => {
+  const tools = [
+    { id: "make", title: "Create an Image", group: "more" },
+    { id: "iq", title: "Improve Quality", group: "enhance" },
+    { id: "apply", title: "Apply Localized Characters", group: "localize", stepNumber: 3 },
+    { id: "extract", title: "Extract Cast of Characters", group: "localize", stepNumber: 1 },
+    { id: "custom", title: "Custom Edit", group: "enhance" },
+    { id: "plain", title: "Plain" },
+  ];
+  const cases = [
+    { tool: "custom" },
+    { tool: "make" },
+    { tool: "iq" },
+    { tool: "gone" },
+    { tool: "custom" },
+    { tool: "apply" },
+  ];
+  const grouped = groupCasesByTool(cases, tools);
+
+  it("lists the app's sections in the app's order, the ungrouped tools first", () => {
+    expect(grouped.sections.map((s) => s.title)).toEqual([
+      "",
+      "Enhance",
+      "Localize",
+      "Text",
+      "Games",
+      "More",
+    ]);
   });
-  it("keeps a tool title that differs from the category heading", () => {
-    expect(caseToolLine({ category: "edit" }, "Custom Edit")).toBe("Custom Edit");
-    expect(caseToolLine({ category: "unknown" }, "Custom Edit")).toBe("Custom Edit");
+  it("lists each section's tools in the order given, numbered tools in step order", () => {
+    expect(grouped.sections.map((s) => s.tools.map((t) => t.tool.id))).toEqual([
+      ["plain"],
+      ["iq", "custom"],
+      ["extract", "apply"],
+      [],
+      [],
+      ["make"],
+    ]);
+  });
+  it("puts each case under its tool, in file order, and sets aside a case whose tool is unknown", () => {
+    const casesOf = (id: string) =>
+      grouped.sections.flatMap((s) => s.tools).find((t) => t.tool.id === id)?.cases;
+    expect(casesOf("custom")).toEqual([0, 4]);
+    expect(casesOf("make")).toEqual([1]);
+    expect(casesOf("extract")).toEqual([]);
+    expect(grouped.unknownTool).toEqual([3]);
+  });
+});
+
+describe("slugOf", () => {
+  it("lower-cases a tool title and joins its words with hyphens", () => {
+    expect(slugOf("Create an Image")).toBe("create-an-image");
+    expect(slugOf("PDF to Images")).toBe("pdf-to-images");
+    expect(slugOf("  Make GIF! ")).toBe("make-gif");
+  });
+});
+
+describe("what the person typed, at the top of a case's results", () => {
+  it("lists every text field the case fills, in the tool's order, and no other setting", () => {
+    expect(
+      typedTexts(
+        base({
+          tool: "change_text",
+          params: { replace: "over the age span of 25-83", match: "between age groups" },
+        }),
+      ),
+    ).toEqual([
+      { label: "Text to Match", text: "between age groups" },
+      { label: "New Text", text: "over the age span of 25-83" },
+    ]);
+  });
+});
+
+describe("caseHeading", () => {
+  it("puts the tool's title first and the case's title after it in lower case", () => {
+    expect(caseHeading({ id: "create-an-image-with-references" }, "Create an Image")).toBe(
+      "Create an Image: with references",
+    );
   });
 });
 
 describe("caseTitle", () => {
-  it("drops the category prefix and turns hyphens into spaces", () => {
-    expect(caseTitle({ id: "edit-text-replace", category: "edit" })).toBe("Text replace");
-    expect(caseTitle({ id: "improve-quality-wide-banner", category: "improve-quality" })).toBe(
-      "Wide banner",
+  it("drops the slug of the tool's title and turns hyphens into spaces", () => {
+    expect(caseTitle({ id: "custom-edit-text-replace" }, "Custom Edit")).toBe("Text replace");
+    expect(caseTitle({ id: "improve-quality-wide-banner" }, "Improve Quality")).toBe("Wide banner");
+    expect(caseTitle({ id: "create-an-image-plain-three-cats" }, "Create an Image")).toBe(
+      "Plain three cats",
     );
   });
-  it("keeps an id that does not start with its category", () => {
-    expect(caseTitle({ id: "change-text-tool", category: "edit" })).toBe("Change text tool");
+  it("keeps an id that does not start with its tool's slug", () => {
+    expect(caseTitle({ id: "edit-text-replace" }, "Custom Edit")).toBe("Edit text replace");
+    expect(caseTitle({ id: "custom-editor-x" }, "Custom Edit")).toBe("Custom editor x");
   });
-  it("keeps an id that is only the category, and names an empty id", () => {
-    expect(caseTitle({ id: "edit", category: "edit" })).toBe("Edit");
-    expect(caseTitle({ id: "", category: "edit" })).toBe("(no id)");
+  it("keeps an id that is only the tool's slug, and names an empty id", () => {
+    expect(caseTitle({ id: "make-gif" }, "Make GIF")).toBe("Make gif");
+    expect(caseTitle({ id: "" }, "Make GIF")).toBe("(no id)");
   });
 });
 
@@ -112,10 +222,12 @@ describe("validateCases", () => {
     ]);
   });
 
-  it("requires an image for edit and Improve Quality cases and for the checks that compare with it", () => {
+  it("requires an image for Improve Quality cases and for the checks that compare with it", () => {
+    expect(
+      errorsOf([base({ tool: "improve_quality", image: undefined, editRegion: [0, 0, 10, 10] })]),
+    ).toEqual(["edit-one:editRegion", "edit-one:image"]);
     expect(errorsOf([base({ image: undefined, editRegion: [0, 0, 10, 10] })])).toEqual([
       "edit-one:editRegion",
-      "edit-one:image",
     ]);
   });
 
@@ -127,6 +239,8 @@ describe("validateCases", () => {
           textEdits: [["only one"]] as unknown as [string, string][],
           maxWordErrors: -1,
           expectedPieces: 0,
+          maxColoredPixelShare: 1.5,
+          minFrames: 0,
           expectText: [""],
         }),
       ]),
@@ -135,6 +249,8 @@ describe("validateCases", () => {
       "edit-one:maxWordErrors",
       "edit-one:editRegion",
       "edit-one:expectedPieces",
+      "edit-one:maxColoredPixelShare",
+      "edit-one:minFrames",
       "edit-one:expectText",
     ]);
   });
@@ -145,13 +261,34 @@ describe("validateCases", () => {
       { id: "make", editImage: false, referenceImages: "1+", parameters: [] },
     ];
     expect(errorsOf([base({ tool: "nope" })], undefined, tools)).toEqual(["edit-one:tool"]);
-    expect(
-      errorsOf(
-        [base({ id: "x", category: "localize", tool: "make", params: {} })],
-        undefined,
-        tools,
-      ),
-    ).toEqual(["x:image", "x:references"]);
+    expect(errorsOf([base({ id: "x", tool: "make", params: {} })], undefined, tools)).toEqual([
+      "x:image",
+      "x:references",
+    ]);
+  });
+
+  it("warns when a case's id does not start with the slug of its tool's title", () => {
+    const tools: ToolShape[] = [
+      {
+        id: "custom",
+        title: "Custom Edit",
+        referenceImages: "0+",
+        parameters: [{ name: "prompt" }],
+      },
+    ];
+    const idWarnings = (id: string) =>
+      validateCases([base({ id })], { fileExists: () => true, tools }).filter(
+        (p) => p.field === "id" && p.severity === "warning",
+      ).length;
+    expect(idWarnings("custom-edit-local")).toBe(0);
+    expect(idWarnings("edit-local")).toBe(1);
+    expect(idWarnings("custom-edit")).toBe(1);
+  });
+
+  it("finds every id in the repo's cases.json starting with its tool's slug", () => {
+    const { cases } = readCasesFile(repoCasesFile);
+    const problems = validateCases(cases, { fileExists: () => true, tools: TOOLS });
+    expect(problems.filter((p) => p.field === "id")).toEqual([]);
   });
 
   it("checks the reference names against the references", () => {
@@ -236,7 +373,7 @@ describe("the cases file", () => {
       zLast: "z",
       about: "changed",
     });
-    expect(Object.keys(JSON.parse(text)[0]).indexOf("someoneAdded")).toBe(6);
+    expect(Object.keys(JSON.parse(text)[0]).indexOf("someoneAdded")).toBe(5);
     expect(text.endsWith("]\n")).toBe(true);
   });
 
@@ -343,9 +480,63 @@ describe("run folders and cost", () => {
     expect(parseRunFolderName(name)).toEqual({
       caseId: "improve-quality-line-art",
       model: "openai_gpt-image-2.5-sunburst",
+      option: null,
       repeat: 2,
     });
     expect(parseRunFolderName("report.html")).toBeNull();
+  });
+
+  it("names a run of one How Much to Do option with the option's words, and reads it back", () => {
+    const name = runFolderName(
+      "improve-quality-photo-portrait",
+      "openai/gpt-image-2.5-sunburst",
+      1,
+      "Sharpen and clean up",
+    );
+    expect(name).toBe(
+      "improve-quality-photo-portrait--openai_gpt-image-2.5-sunburst--sharpen-and-clean-up--1",
+    );
+    expect(parseRunFolderName(name)).toEqual({
+      caseId: "improve-quality-photo-portrait",
+      model: "openai_gpt-image-2.5-sunburst",
+      option: "sharpen-and-clean-up",
+      repeat: 1,
+    });
+    // The case is still the folder name's first part, which the server falls back on.
+    expect(name.split("--")[0]).toBe("improve-quality-photo-portrait");
+    expect(parseRunFolderName("a--b--c--d--1")).toBeNull();
+  });
+
+  it("writes and reads back the spec's line for a run, with and without an option", () => {
+    expect(jobLabel("c", "x/m", 2)).toBe("c | x/m | 2");
+    expect(jobLabel("c", "x/m", 2, "Just sharpen")).toBe("c | x/m | Just sharpen | 2");
+    expect(parseJobLabel("c | x/m | Just sharpen | 2")).toEqual({
+      caseId: "c",
+      model: "x/m",
+      option: "Just sharpen",
+      repeat: 2,
+    });
+    expect(parseJobLabel("c | x/m | 1\r")).toEqual({
+      caseId: "c",
+      model: "x/m",
+      option: null,
+      repeat: 1,
+    });
+    expect(parseJobLabel("nonsense")).toBeNull();
+  });
+
+  it("multiplies a case's estimate by the runs it makes on each model", () => {
+    const estimate = estimateCost(
+      ["iq", "other"],
+      ["m"],
+      2,
+      { byCaseAndModel: {}, byModel: { m: { meanUsd: 0.1, runs: 1 } } },
+      [],
+      (id) => (id === "iq" ? 3 : 1),
+    );
+    // iq: 3 options x 2 repeats; other: 2 repeats.
+    expect(estimate.runCount).toBe(8);
+    expect(estimate.runsUsd).toBeCloseTo(0.8);
   });
 
   it("estimates from past runs of the same case and model, then the model, then a guess", () => {
@@ -419,7 +610,6 @@ describe("what the scorer badge says it checked", () => {
   it("lists the size, similarity and judge checks of an Improve Quality case", () => {
     const checks = scorerChecks(
       base({
-        category: "improve-quality",
         tool: "improve_quality",
         groundTruth: "fixtures/b.png",
         expectedLongEdge: 1920,
@@ -430,7 +620,64 @@ describe("what the scorer badge says it checked", () => {
   });
 });
 
-describe("the Review tab's magnifier", () => {
+describe("the Models by tool report", () => {
+  const run = (over: Partial<ReportRun>): ReportRun => ({
+    runId: "model-evals/r",
+    folder: "f",
+    case: "c1",
+    tool: "custom",
+    model: "a/cheap",
+    costUsd: 0.02,
+    seconds: 20,
+    error: null,
+    scorerPassed: true,
+    judge: 7,
+    rating: null,
+    verdict: null,
+    ...over,
+  });
+
+  it("adds up each model's runs of a tool, your rating and verdict before the judge's and the scorer's", () => {
+    const [cheap] = summarizeByTool([
+      run({ judge: 6 }),
+      run({ case: "c2", judge: 9, rating: 3, scorerPassed: true, verdict: "fail" }),
+      run({ case: "c2", judge: null, scorerPassed: null }),
+      run({ error: "HTTP 402", costUsd: 0, judge: null, scorerPassed: false }),
+    ]).get("custom")!;
+    expect(cheap).toMatchObject({ runs: 4, cases: 2, errors: 1, checked: 3, passed: 1 });
+    // Scores 6 and 3 (yours over the judge's 9); the run never judged has none.
+    expect(cheap.meanScore).toBe(4.5);
+    expect(cheap.meanRating).toBe(3);
+    expect(cheap.meanJudge).toBe(7.5);
+    // The run with an error is left out of the cost.
+    expect(cheap.meanCostUsd).toBeCloseTo(0.02);
+  });
+
+  it("favors the cheapest model within a point of the best that passed everything", () => {
+    const models = summarizeByTool([
+      run({ model: "a/cheap", judge: 7, costUsd: 0.02 }),
+      run({ model: "b/dear", judge: 8, costUsd: 0.04 }),
+      run({ model: "c/best-but-failed", judge: 10, costUsd: 0.01, scorerPassed: false }),
+    ]).get("custom")!;
+    expect(cheapestNearBest(models)).toBe("a/cheap");
+    const further = summarizeByTool([
+      run({ model: "a/cheap", judge: 6, costUsd: 0.02 }),
+      run({ model: "b/dear", judge: 8, costUsd: 0.04 }),
+    ]).get("custom")!;
+    expect(cheapestNearBest(further)).toBe("b/dear");
+  });
+
+  it("does not compare a model that ran fewer of the tool's cases", () => {
+    const models = summarizeByTool([
+      run({ model: "a/cheap", case: "c1", judge: 7, costUsd: 0.02 }),
+      run({ model: "a/cheap", case: "c2", judge: 7, costUsd: 0.02 }),
+      run({ model: "b/one-lucky-run", case: "c1", judge: 10, costUsd: 0.01 }),
+    ]).get("custom")!;
+    expect(cheapestNearBest(models)).toBe("a/cheap");
+  });
+});
+
+describe("the review's magnifier", () => {
   // A 2000x1000 picture drawn with object-fit: contain in a 400x400 box at
   // (100, 50): it is drawn 400x200, from y = 150 to 350.
   const box = { left: 100, top: 50, width: 400, height: 400 };
@@ -577,6 +824,28 @@ describe("the Run tab's list of what a run is doing", () => {
     const jobs = readJobs(dir, { cases: ["a"], models: ["x/m"], repeats: 2 }, "");
     expect(jobs.map((j) => `${j.repeat} ${j.state}`)).toEqual(["1 waiting", "2 waiting"]);
   });
+
+  it("lists the runs the spec queued, one per How Much to Do option, from their own folders", () => {
+    const folder = path.join(dir, runFolderName("iq", "x/m", 1, "Just sharpen"));
+    fs.mkdirSync(folder);
+    fs.writeFileSync(
+      path.join(folder, "run.json"),
+      JSON.stringify({ seconds: 9, costUsd: 0.05, error: null, results: ["result-1.png"] }),
+    );
+    const log = [
+      "queued  iq | x/m | Just sharpen | 1",
+      "queued  iq | x/m | Recreate | 1",
+      "queued  other | x/m | 1",
+      "started  iq | x/m | Just sharpen | 1",
+      "started  iq | x/m | Recreate | 1",
+    ].join("\n");
+    const jobs = readJobs(dir, { cases: ["iq", "other"], models: ["x/m"], repeats: 1 }, log);
+    expect(jobs.map((j) => `${j.case} ${j.option ?? "-"} ${j.state}`)).toEqual([
+      "iq Just sharpen ok",
+      "iq Recreate running",
+      "other - waiting",
+    ]);
+  });
 });
 
 describe("the dev server's watcher", () => {
@@ -584,7 +853,7 @@ describe("the dev server's watcher", () => {
     expect(isModelEvalsDataPath("D:/repo/tests/model-evals/cases.json")).toBe(true);
     expect(isModelEvalsDataPath("D:\\repo\\tests\\model-evals\\fixtures\\app\\a.jpg")).toBe(true);
     expect(isModelEvalsDataPath("D:/repo/tests/model-evals/manager")).toBe(false);
-    expect(isModelEvalsDataPath("D:/repo/tests/model-evals/manager/client/ReviewTab.tsx")).toBe(
+    expect(isModelEvalsDataPath("D:/repo/tests/model-evals/manager/client/CasesTab.tsx")).toBe(
       false,
     );
     expect(isModelEvalsDataPath("D:/repo/tests/model-evals")).toBe(false);
@@ -641,10 +910,9 @@ describe("pasting an image", () => {
   });
 });
 
-describe("the Review tab's pictures for a run", () => {
+describe("the review's pictures for a run", () => {
   const theCase = {
     id: "apply",
-    category: "localize",
     tool: "apply_localized_characters",
     image: "fixtures/page.jpg",
     references: ["fixtures/cast-now.jpg"],
@@ -704,5 +972,543 @@ describe("the Review tab's pictures for a run", () => {
     const b = output("apply--n--1", ["fixtures/cast-b.jpg"]);
     expect(inputsNote("model-evals/1", [a, a], theCase)).toBeUndefined();
     expect(inputsNote("model-evals/1", [a, b], theCase)).toMatch(/different pictures/);
+  });
+});
+
+describe("setRecommendedModelIds", () => {
+  const registry = fs.readFileSync(
+    path.join(__dirname, "../../../../components/tools/tools-registry.ts"),
+    "utf8",
+  );
+  const toolBlock = (source: string, id: string) => {
+    const lines = source.split(/\r?\n/);
+    const at = lines.findIndex((l) => l === `      id: ${id},`);
+    let end = at;
+    while (lines[end] !== "    },") end++;
+    let start = at;
+    while (lines[start] !== "    {") start--;
+    return lines.slice(start, end + 1).join("\n");
+  };
+
+  it("replaces the list of a tool that has one", () => {
+    const out = setRecommendedModelIds(registry, "make_gif", ["b/two", "a/one"]);
+    const block = toolBlock(out, '"make_gif"');
+    expect(block).toContain('      recommendedModelIds: ["b/two", "a/one"],');
+    expect(block.match(/recommendedModelIds/g)).toHaveLength(1);
+    expect(out.split(/\r?\n/).length).toBe(registry.split(/\r?\n/).length);
+  });
+
+  it("adds a list to a tool whose id is a constant and that has none", () => {
+    const out = setRecommendedModelIds(registry, "generate_image", ["x/y"]);
+    expect(toolBlock(out, "CREATE_IMAGE_TOOL_ID")).toContain('      recommendedModelIds: ["x/y"],');
+    expect(out.split(/\r?\n/).length).toBe(registry.split(/\r?\n/).length + 1);
+    // No other tool changed.
+    expect(toolBlock(out, '"change_style"')).toBe(toolBlock(registry, '"change_style"'));
+  });
+
+  it("puts the list after modelIds when the tool lists them", () => {
+    const source = [
+      "    {",
+      '      id: "t",',
+      '      modelIds: ["a", "b"],',
+      "      editImage: false,",
+      "    },",
+    ].join("\r\n");
+    expect(setRecommendedModelIds(source, "t", ["b", "a"])).toBe(
+      [
+        "    {",
+        '      id: "t",',
+        '      modelIds: ["a", "b"],',
+        '      recommendedModelIds: ["b", "a"],',
+        "      editImage: false,",
+        "    },",
+      ].join("\r\n"),
+    );
+  });
+
+  it("refuses a tool the file does not have", () => {
+    expect(() => setRecommendedModelIds(registry, "no_such_tool", ["a"])).toThrow(/no tool/);
+  });
+});
+
+describe("comparing failed text", () => {
+  const score = (failures: string[], wordChanges?: string[]) =>
+    ({ folder: "f", passed: false, failures, wordChanges }) as Score;
+
+  it("lists a missing text once, with a changed word inside it as what was read", () => {
+    expect(
+      textProblems(
+        score(
+          ["'पोसिका रेमुदी तालो गिबे।' missing", "1 words wrong elsewhere: 'गिबे।' -> 'गिबै।'"],
+          ["'गिबे।' -> 'गिबै।'"],
+        ),
+      ),
+    ).toEqual([
+      { find: "पोसिका रेमुदी तालो गिबे।", expected: "पोसिका रेमुदी तालो गिबे।", readAs: "गिबै।" },
+    ]);
+  });
+
+  it("lists unreadable lettering, old text still there, and words changed elsewhere", () => {
+    expect(
+      textProblems(
+        score(
+          ["lettering 'Wash' not readable", "'Old line' still there"],
+          ["'soap' -> 'soup'", "'' -> 'extra'"],
+        ),
+      ),
+    ).toEqual([
+      { find: "Wash", expected: "Wash" },
+      { find: "Old line", expected: null },
+      { find: "soap", expected: "soap", readAs: "soup" },
+      { find: "extra", expected: null, readAs: "extra" },
+    ]);
+  });
+
+  it("reads a missing text whose failure names the changes inside it", () => {
+    expect(
+      textProblems(score(["'Wash well' missing: 'well' -> 'wel'"], ["'well' -> 'wel'"])),
+    ).toEqual([{ find: "Wash well", expected: "Wash well", readAs: "wel" }]);
+  });
+
+  it("lists nothing for a result whose failures are not about text", () => {
+    expect(textProblems(score(["no image"]))).toEqual([]);
+    expect(textProblems(undefined)).toEqual([]);
+  });
+
+  it("reads the model's boxes as fractions, and leaves a text it did not place empty", () => {
+    const reply =
+      '```json\n[{"index": 1, "box_2d": [100, 200, 150, 800], "drawn": "गिबै"}, {"index": 2, "box_2d": null, "drawn": null}]\n```';
+    expect(parseLocations(reply, ["a", "b", "c"])).toEqual([
+      { find: "a", drawn: "गिबै", box: [0.2, 0.1, 0.8, 0.15] },
+      { find: "b", drawn: null, box: null },
+      { find: "c", drawn: null, box: null },
+    ]);
+    expect(parseLocations("I cannot help", ["a"])).toEqual([{ find: "a", drawn: null, box: null }]);
+  });
+
+  it("moves and scales the picture so the box, with its margin, fills the element", () => {
+    const crop = cropBackground([0.25, 0.5, 0.75, 0.6], 1000, 1000, 0);
+    // The element shows the box only once 0.005 and 0.01 of margin are added on each side.
+    const [l, t, r, b] = [0.245, 0.49, 0.755, 0.61];
+    const bw = r - l;
+    const bh = b - t;
+    expect(crop.aspectRatio).toBeCloseTo(bw / bh);
+    expect(parseFloat(crop.backgroundSize)).toBeCloseTo(100 / bw);
+    // With the background (1/bw) times the element's width, a position of p%
+    // puts the picture's left edge at -p% x (1/bw - 1) of the element's width,
+    // which must be the box's left edge, l / bw element widths to the left.
+    const [px, py] = crop.backgroundPosition.split(" ").map(parseFloat);
+    expect((px / 100) * (1 / bw - 1)).toBeCloseTo(l / bw);
+    expect((py / 100) * (1 / bh - 1)).toBeCloseTo(t / bh);
+  });
+});
+
+describe("a result's notes", () => {
+  const textCase = {
+    id: "t",
+    tool: "change_text",
+    params: {},
+    textEdits: [["old line", "new line"]],
+    maxWordErrors: 0,
+    judge: "rubric",
+  } as unknown as EvalCase;
+
+  it("marks each check passed or failed by the scorer's messages", () => {
+    const s = {
+      folder: "f",
+      failures: ["'new line' missing: 'line' -> 'lime'", "could not read the result's text"],
+    } as Score;
+    expect(objectiveChecks(textCase, s)).toEqual([
+      { label: "A picture came back", passed: true },
+      { label: 'The new text "new line" came out wrong', passed: false, detail: "line → lime" },
+      { label: "At most 0 other word(s) changed", passed: true },
+      { label: "The text reader could not read the picture", passed: false },
+    ]);
+  });
+
+  it("checks nothing else when no picture came back", () => {
+    const s = { folder: "f", failures: ["no result: timed out"] } as Score;
+    expect(objectiveChecks(textCase, s)).toEqual([
+      { label: "No picture came back", passed: false, detail: "timed out" },
+    ]);
+  });
+
+  it("leaves the judge's threshold unchecked until there is a judge's score", () => {
+    const iq = {
+      ...textCase,
+      tool: "improve_quality",
+      textEdits: undefined,
+    } as unknown as EvalCase;
+    const lines = objectiveChecks(iq, { folder: "f", failures: [] } as Score);
+    expect(lines.find((l) => l.label === JUDGE_CHECK)?.passed).toBeNull();
+    const failed = objectiveChecks(iq, {
+      folder: "f",
+      failures: ["judge 6 < 8"],
+      judge: 6,
+    } as Score);
+    expect(failed.find((l) => l.label === JUDGE_CHECK)).toBeUndefined();
+    expect(failed).toContainEqual({ label: "The judge scored it 6, under 8", passed: false });
+  });
+
+  it("says what each failure means in words", () => {
+    expect(describeFailure("lettering 'Ɓàlɔ ŋgɛ sùmbɔ' not readable")).toEqual({
+      label: `The lettering "Ɓàlɔ ŋgɛ sùmbɔ" can't be read`,
+    });
+    expect(describeFailure("'new' missing")).toEqual({ label: 'The new text "new" is not there' });
+    expect(describeFailure("'old' still there")).toEqual({
+      label: 'The old text "old" is still there',
+    });
+    expect(describeFailure("2 words wrong elsewhere: 'soap' -> 'soup'; '' -> 'extra'")).toEqual({
+      label: "2 words changed outside the edit",
+      detail: "soap → soup, (nothing) → extra",
+    });
+    expect(describeFailure("long edge 900 < 1024")).toEqual({
+      label: "Its long edge is 900px, short of 1024px",
+    });
+    expect(describeFailure("something new")).toEqual({ label: "something new" });
+  });
+
+  it("gives the judge's lists, or a paragraph a sentence at a time, but not the developer's note", () => {
+    expect(
+      judgeLines({ folder: "f", judgeCons: ["Too dark."], judgePros: ["Right font."] } as Score),
+    ).toEqual({ cons: ["Too dark."], pros: ["Right font."], notes: [] });
+    expect(
+      judgeLines({ folder: "f", judgeProblems: "The font matches. The 'e' is wrong." } as Score),
+    ).toEqual({ cons: [], pros: [], notes: ["The font matches.", "The 'e' is wrong."] });
+    expect(
+      judgeLines({ folder: "f", judgeProblems: "my note", judgeBy: "human" } as Score).notes,
+    ).toEqual([]);
+  });
+});
+
+describe("the Cases tab's list", () => {
+  const results = (caseId: string, reviewed: number, outputs: number, runIds = ["r1"]) =>
+    ({ caseId, reviewed, outputs, runIds, newest: "", snapshot: null }) as CaseReviewSummary;
+  const all = { runFilter: null, onlyUnreviewed: false };
+
+  it("lists every case, with or without results, when nothing narrows it", () => {
+    expect(caseListed(undefined, all)).toBe(true);
+    expect(caseListed(results("a", 2, 2), all)).toBe(true);
+  });
+
+  it("lists only cases with results in the chosen run", () => {
+    expect(caseListed(undefined, { ...all, runFilter: "r1" })).toBe(false);
+    expect(caseListed(results("a", 0, 2), { ...all, runFilter: "r1" })).toBe(true);
+  });
+
+  it("lists only cases with results still to review when asked", () => {
+    const only = { ...all, onlyUnreviewed: true };
+    expect(caseListed(undefined, only)).toBe(false);
+    expect(caseListed(results("a", 2, 2), only)).toBe(false);
+    expect(caseListed(results("a", 1, 2), only)).toBe(true);
+  });
+
+  it("opens on the first case with results to review, else the first case", () => {
+    const cases = [{ id: "a" }, { id: "b" }, { id: "c" }] as EvalCase[];
+    const map = (...list: CaseReviewSummary[]) => new Map(list.map((r) => [r.caseId, r]));
+    expect(firstCaseToOpen(cases, map(results("a", 2, 2), results("c", 0, 2)))).toBe(2);
+    expect(firstCaseToOpen(cases, map(results("a", 2, 2)))).toBe(0);
+  });
+});
+
+describe("a result card's cost and time", () => {
+  it("shows what the run recorded, and a question mark for what it did not", () => {
+    expect(costAndTime({ costUsd: 0.0562, seconds: 30.4 } as RunJson)).toBe("$0.056 · 30 s");
+    expect(costAndTime({ costUsd: null, seconds: null } as unknown as RunJson)).toBe("$? · ? s");
+    expect(costAndTime({} as RunJson)).toBe("$? · ? s");
+    expect(costAndTime(null)).toBe("$? · ? s");
+  });
+});
+
+describe("runModelName", () => {
+  it("names the model of an ordinary run", () => {
+    expect(runModelName({ model: "openai/gpt-image-2.5-sunburst" })).toBe("GPT Image 2.5 Sunburst");
+  });
+
+  it("names the recorded model before an experiment's label", () => {
+    expect(
+      runModelName({
+        model: "step-1-sharpen-only",
+        modelRecorded: ["openai/gpt-image-2.5-sunburst", "openai/gpt-image-2.5-sunburst"],
+      }),
+    ).toBe("GPT Image 2.5 Sunburst · step-1-sharpen-only");
+  });
+
+  it("shows the label alone when no model was recorded", () => {
+    expect(runModelName({ model: "step-1-sharpen-only", modelRecorded: [] })).toBe(
+      "step-1-sharpen-only",
+    );
+  });
+});
+
+describe("running each How Much to Do option", () => {
+  const options = improveQualityOptions();
+
+  it("takes Improve Quality's options from the tool, in the menu's order", () => {
+    const param = TOOLS.find((t) => t.id === "improve_quality")!.parameters.find(
+      (p) => p.name === "changeAmount",
+    )!;
+    expect(options).toEqual(param.options);
+    expect(options.length).toBeGreaterThan(1);
+  });
+
+  it("runs an Improve Quality case once per option when its params do not set one", () => {
+    const runs = runsOfCase(
+      { tool: "improve_quality", params: { targetResolution: "4K" } },
+      options,
+    );
+    expect(runs.map((r) => r.option)).toEqual(options);
+    expect(runs.map((r) => r.params)).toEqual(
+      options.map((o) => ({ targetResolution: "4K", changeAmount: o })),
+    );
+  });
+
+  it("runs a case once when its params set the option, or when it is another tool's", () => {
+    expect(
+      runsOfCase({ tool: "improve_quality", params: { changeAmount: "Recreate" } }, options),
+    ).toEqual([{ params: { changeAmount: "Recreate" }, option: null }]);
+    expect(runsOfCase({ tool: "custom", params: { prompt: "x" } }, options)).toEqual([
+      { params: { prompt: "x" }, option: null },
+    ]);
+  });
+});
+
+describe("the groups of an Improve Quality case's results", () => {
+  const sections = resultSectionsOf("improve_quality")!;
+  const headingOf = (prompt: string | null | undefined) =>
+    sectionOfPrompt(sections, prompt).heading;
+
+  // promptUsed values from real run.json files: one the app sent, one a script
+  // sent without the closing sentences, and a line-drawing prompt from an
+  // experiment that the tool no longer sends.
+  const appSharpenPrompt =
+    "Reproduce this exact image at a higher resolution. Do not change the composition, subjects, colors, style, framing, or any content. Add only the fine detail, sharpness, and clean edges that a genuinely higher-resolution version of this same image would have.\n\nThe output should be approximately 2116 x 3092 pixels (same shape as the input).\n\nChange only what is asked for above. Everything else must stay exactly as it is in the original, including the composition, the subjects, the colors, the style, and the framing. Do not add any text, lettering, captions, labels, signs, speech bubbles, or watermarks unless this request explicitly asks for text.\n\nUse a portrait composition with a 2:3 aspect ratio.";
+  const scriptCleanUpPrompt =
+    "This picture may be a damaged copy: a scan or photo of a printed page, or a small, blurry or compressed file. Remove what the copying added and the original picture did not have: paper yellowing or tint, grain, stains, specks, halftone dots, blur, compression blocks, and ragged or broken edges on lines. Keep everything the original had: every line, shape, color, texture and shading in the same place, the same subjects, poses and faces, and the same composition and framing. Do not redraw, reinterpret or add anything.";
+  const oldDrawingPrompt =
+    "This is a damaged scan of a line drawing: its lines are jagged, broken and blotchy, and the paper is stained.\n\nThe output should be approximately 1872 x 1080 pixels (same shape as the input).";
+
+  it("lists a group per option in the menu's order, then the line drawing, earlier and unrecorded prompts", () => {
+    expect(sections.map((s) => s.heading)).toEqual([
+      ...improveQualityOptions(),
+      LINE_DRAWING_HEADING,
+      EARLIER_PROMPT_HEADING,
+      NO_PROMPT_HEADING,
+    ]);
+  });
+
+  it("places a run by its prompt's first paragraph, with or without the sentences after it", () => {
+    expect(headingOf(appSharpenPrompt)).toBe("Just sharpen");
+    expect(headingOf(scriptCleanUpPrompt)).toBe("Sharpen and clean up");
+    expect(headingOf(oldDrawingPrompt)).toBe(EARLIER_PROMPT_HEADING);
+    expect(headingOf(null)).toBe(NO_PROMPT_HEADING);
+    expect(headingOf("  ")).toBe(NO_PROMPT_HEADING);
+  });
+
+  it("places every option's prompt and the line-drawing prompt as the tool builds them today", () => {
+    const tool = TOOLS.find((t) => t.id === "improve_quality")!;
+    for (const option of improveQualityOptions())
+      expect(
+        headingOf(
+          tool.promptTemplate({
+            changeAmount: option,
+            resolvedImageKind: "other",
+            resolvedTargetPixels: "2000 x 3000",
+          }),
+        ),
+      ).toBe(option);
+    // A line drawing sends its own paragraph whatever the option.
+    expect(
+      headingOf(tool.promptTemplate({ changeAmount: "Recreate", resolvedImageKind: "line-art" })),
+    ).toBe(LINE_DRAWING_HEADING);
+  });
+
+  it("splits a prompt at its first blank line and evens out its spaces", () => {
+    expect(firstParagraph("  One  two\nthree.\r\n  \r\nFour.")).toBe("One two three.");
+  });
+
+  it("groups runs in the groups' order, leaves out empty groups, and keeps one group for other tools", () => {
+    const runs = [
+      { id: 1, prompt: scriptCleanUpPrompt },
+      { id: 2, prompt: appSharpenPrompt },
+      { id: 3, prompt: undefined },
+      { id: 4, prompt: appSharpenPrompt },
+    ];
+    const groups = groupIntoSections("improve_quality", runs, (r) => r.prompt);
+    expect(groups.map((g) => [g.section!.heading, g.items.map((r) => r.id)])).toEqual([
+      ["Just sharpen", [2, 4]],
+      ["Sharpen and clean up", [1]],
+      [NO_PROMPT_HEADING, [3]],
+    ]);
+    expect(groupIntoSections("custom", runs, (r) => r.prompt)).toEqual([
+      { section: null, items: runs },
+    ]);
+  });
+});
+
+describe("the summary of what a case's runs were given", () => {
+  const setting = (key: string, value: string): RunSetting => ({ key, label: key, value });
+
+  it("gives a setting's value when every run had it, and says it varies otherwise", () => {
+    const summary = summarizeRuns([
+      { settings: [setting("size", "4K"), setting("amount", "Just sharpen")], prompt: "P" },
+      { settings: [setting("size", "4K"), setting("amount", "Recreate")], prompt: "P" },
+    ]);
+    expect(summary.settings.map((s) => [s.key, s.value])).toEqual([
+      ["size", "4K"],
+      ["amount", VARIES],
+    ]);
+    expect(summary.prompt).toBe("P");
+  });
+
+  it("counts a run without a setting as a different value, and says when the prompt varies", () => {
+    const summary = summarizeRuns([
+      { settings: [setting("reasoning", "high")], prompt: "P" },
+      { settings: [], prompt: "Q" },
+      { settings: [], prompt: null },
+    ]);
+    expect(summary.settings.map((s) => s.value)).toEqual([VARIES]);
+    expect(summary.prompt).toBe(VARIES);
+    expect(summarizeRuns([{ settings: [], prompt: undefined }]).prompt).toBeNull();
+  });
+
+  it("names on a card only the settings that differ in its group, less the ones left out", () => {
+    const a = [setting("amount", "Just sharpen"), setting("reasoning", "high")];
+    const b = [setting("amount", "Recreate")];
+    expect(differingSettings(a, [a, b], ["amount"])).toEqual([setting("reasoning", "high")]);
+    expect(differingSettings(b, [a, b], ["amount"])).toEqual([setting("reasoning", NOT_SET)]);
+    expect(differingSettings(a, [a, a])).toEqual([]);
+  });
+
+  it("takes a run's settings from run.json, else the case, with its group's option when unrecorded", () => {
+    const c = {
+      id: "improve-quality-x",
+      tool: "improve_quality",
+      params: { targetResolution: "4K" },
+    };
+    const section = resultSectionsOf("improve_quality")![0];
+    const fromCase = runSettings(
+      { case: c.id, tool: c.tool, model: "m", repeat: 1, quality: "high" },
+      c,
+      section,
+    );
+    expect(fromCase.map((s) => `${s.label}: ${s.value}`)).toEqual([
+      "Size: 4K",
+      `How Much to Do: ${section.option}`,
+      "Quality: high",
+    ]);
+    const recorded = runSettings(
+      { case: c.id, tool: c.tool, model: "m", repeat: 1, params: { changeAmount: "Recreate" } },
+      c,
+      section,
+    );
+    expect(recorded.map((s) => `${s.label}: ${s.value}`)).toEqual(["How Much to Do: Recreate"]);
+  });
+});
+
+describe("saving the cases as they are edited", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  interface PendingSave {
+    value: string;
+    base: string;
+    resolve: (version: string) => void;
+    reject: (error: unknown) => void;
+  }
+
+  const setup = (canSave: (v: string) => boolean = () => true) => {
+    const saves: PendingSave[] = [];
+    const states: AutosaveState["kind"][] = [];
+    const saver = createAutosaver<string>({
+      saved: "a",
+      version: "v0",
+      save: (value, base) =>
+        new Promise<string>((resolve, reject) => saves.push({ value, base, resolve, reject })),
+      canSave,
+      onState: (s) => states.push(s.kind),
+      delayMs: 500,
+    });
+    return { saves, states, saver };
+  };
+
+  it("saves once the typing pauses, with only the last edit", async () => {
+    const { saves, saver } = setup();
+    saver.edit("ab");
+    await vi.advanceTimersByTimeAsync(300);
+    saver.edit("abc");
+    await vi.advanceTimersByTimeAsync(499);
+    expect(saves).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(saves.map((s) => [s.value, s.base])).toEqual([["abc", "v0"]]);
+  });
+
+  it("saves one edit at a time, each against the version the last save returned", async () => {
+    const { saves, saver, states } = setup();
+    saver.edit("ab");
+    await vi.advanceTimersByTimeAsync(500);
+    saver.edit("abc");
+    await vi.advanceTimersByTimeAsync(500);
+    // The second waits for the first.
+    expect(saves.length).toBe(1);
+    saves[0].resolve("v1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saves.map((s) => [s.value, s.base])).toEqual([
+      ["ab", "v0"],
+      ["abc", "v1"],
+    ]);
+    saves[1].resolve("v2");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toBe("saved");
+  });
+
+  it("does not write edits with errors, and saves once they are fixed", async () => {
+    const { saves, saver, states } = setup((v) => !v.includes("!"));
+    saver.edit("a!");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saves).toEqual([]);
+    expect(states.at(-1)).toBe("blocked");
+    expect(await saver.flush()).toBe(false);
+    saver.edit("ab");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saves.map((s) => s.value)).toEqual(["ab"]);
+  });
+
+  it("reports a refused save, and tries again with the next edit", async () => {
+    const { saves, saver, states } = setup();
+    saver.edit("ab");
+    await vi.advanceTimersByTimeAsync(500);
+    saves[0].reject(new Error("The file does not exist."));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states.at(-1)).toBe("failed");
+    saver.edit("abc");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(saves.map((s) => [s.value, s.base])).toEqual([
+      ["ab", "v0"],
+      ["abc", "v0"],
+    ]);
+  });
+
+  it("saves a waiting edit at once when flushed, as before a run", async () => {
+    const { saves, saver } = setup();
+    saver.edit("ab");
+    const flushed = saver.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(saves.map((s) => s.value)).toEqual(["ab"]);
+    saves[0].resolve("v1");
+    expect(await flushed).toBe(true);
+  });
+
+  it("saves nothing for an edit that puts back what the file holds", async () => {
+    const { saves, saver, states } = setup();
+    saver.edit("ab");
+    saver.edit("a");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(saves).toEqual([]);
+    expect(states.at(-1)).toBe("saved");
   });
 });

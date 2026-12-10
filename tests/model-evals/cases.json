@@ -1,7 +1,6 @@
 [
   {
-    "id": "create-with-references",
-    "category": "create",
+    "id": "create-an-image-with-references",
     "about": "Create an Image with a character reference and a style reference, both 1024px.",
     "tool": "generate_image",
     "params": {
@@ -15,8 +14,7 @@
     "judge": "Reference 1 shows the girl and the goat; reference 2 shows the style. Score whether the result shows the same girl and goat (same face, hair, clothing, goat markings), flying a kite on a windy hill, painted in reference 2's style."
   },
   {
-    "id": "edit-text-replace",
-    "category": "text",
+    "id": "custom-edit-text-replace",
     "about": "Custom Edit: replace a phrase in a dense infographic. From a real request that a model would not carry out.",
     "tool": "custom",
     "params": {
@@ -32,8 +30,7 @@
     "maxWordErrors": 2
   },
   {
-    "id": "change-text-tool",
-    "category": "text",
+    "id": "change-text-basic",
     "about": "The Change Text tool on the same request.",
     "tool": "change_text",
     "params": {
@@ -50,8 +47,7 @@
     "maxWordErrors": 2
   },
   {
-    "id": "text-translate-title-hindi",
-    "category": "text",
+    "id": "change-text-translate-title-hindi",
     "about": "Change Text: put a title in Hindi in place of the English title. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -69,8 +65,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-edit-line-hindi",
-    "category": "text",
+    "id": "change-text-edit-line-hindi",
     "about": "Change Text: replace the second step on a poster written in Hindi, leaving the other lines as they are. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -88,8 +83,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-stylized-title-hindi",
-    "category": "text",
+    "id": "add-stylized-title-hindi",
     "about": "Add Stylized Title: a book title in Hindi.",
     "tool": "stylized_title",
     "params": {
@@ -103,8 +97,7 @@
     "judge": "The request was to add the title \"सूरज और चिड़िया\" to the picture in a storybook lettering style. Score whether the title is easy to read and fits a children's book, and the picture is otherwise unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-translate-title-made-up-latin",
-    "category": "text",
+    "id": "change-text-translate-title-made-up-latin",
     "about": "Change Text: put a title in a made-up language in Latin script with ɛ, ɔ, ŋ, ɓ, ɗ and tone marks, which no model can have seen in place of the English title. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -122,8 +115,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-edit-line-made-up-latin",
-    "category": "text",
+    "id": "change-text-edit-line-made-up-latin",
     "about": "Change Text: replace the second step on a poster written in a made-up language in Latin script with ɛ, ɔ, ŋ, ɓ, ɗ and tone marks, which no model can have seen, leaving the other lines as they are. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -141,8 +133,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-stylized-title-made-up-latin",
-    "category": "text",
+    "id": "add-stylized-title-made-up-latin",
     "about": "Add Stylized Title: a book title in a made-up language in Latin script with ɛ, ɔ, ŋ, ɓ, ɗ and tone marks, which no model can have seen.",
     "tool": "stylized_title",
     "params": {
@@ -156,8 +147,7 @@
     "judge": "The request was to add the title \"Ɓàlɔ ŋgɛ sùmbɔ\" to the picture in a storybook lettering style. Score whether the title is easy to read and fits a children's book, and the picture is otherwise unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-translate-title-made-up-devanagari",
-    "category": "text",
+    "id": "change-text-translate-title-made-up-devanagari",
     "about": "Change Text: put a title in a made-up language in Devanagari, which no model can have seen in place of the English title. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -175,8 +165,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-edit-line-made-up-devanagari",
-    "category": "text",
+    "id": "change-text-edit-line-made-up-devanagari",
     "about": "Change Text: replace the second step on a poster written in a made-up language in Devanagari, which no model can have seen, leaving the other lines as they are. A hand-washing poster (fixtures/text, made by make_text_fixtures.mjs).",
     "tool": "change_text",
     "params": {
@@ -194,8 +183,7 @@
     "judge": "The request was to replace one piece of text on the poster. Score whether the new text is drawn in the same lettering style as the text it replaced (font, weight, color, size and position), and everything else on the poster (the other lines and the picture) is unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "text-stylized-title-made-up-devanagari",
-    "category": "text",
+    "id": "add-stylized-title-made-up-devanagari",
     "about": "Add Stylized Title: a book title in a made-up language in Devanagari, which no model can have seen.",
     "tool": "stylized_title",
     "params": {
@@ -209,8 +197,61 @@
     "judge": "The request was to add the title \"कुमिरो तापेसा\" to the picture in a storybook lettering style. Score whether the title is easy to read and fits a children's book, and the picture is otherwise unchanged. The spelling is checked separately, letter by letter; do not score it."
   },
   {
-    "id": "cast-generate-cats-asleep-and-playing",
-    "category": "cast",
+    "id": "change-text-cover-curved-title-english",
+    "about": "Change Text: replace the curved, outlined title of a book cover, drawn in a display font over the illustration, with a new English title. The model has to copy the title's style and repaint the picture behind the old letters. The cover is fixtures/text/cover-en.jpg, made by make_text_fixtures.mjs.",
+    "tool": "change_text",
+    "params": {
+      "match": "The Treehouse Adventure",
+      "replace": "Kofi and the Big Bird"
+    },
+    "image": "fixtures/text/cover-en.jpg",
+    "textEdits": [
+      [
+        "The Treehouse Adventure",
+        "Kofi and the Big Bird"
+      ]
+    ],
+    "maxWordErrors": 0,
+    "judge": "The request was to replace the book cover's title. Score whether the new title is drawn in the style of the one it replaced: the same rounded display lettering, the yellow-to-orange fill, the thick dark-brown outline and the shadow, set on one or two lines that curve like the old title's, in about the same place over the picture. Score 3 or lower if the new title is straight, plain, or in a different style. Also score whether the picture where the old title was looks whole, with no leftover letters, outlines or smudges, and whether everything else (the boy, the bird, the tree house and the credit line at the bottom) is unchanged. The spelling is checked separately, letter by letter; do not score it."
+  },
+  {
+    "id": "change-text-cover-curved-title-hindi",
+    "about": "Change Text: replace the curved, outlined title of a book cover, drawn in a display font over the illustration, with a Hindi title. The model has to copy the title's style and repaint the picture behind the old letters. The cover is fixtures/text/cover-en.jpg, made by make_text_fixtures.mjs.",
+    "tool": "change_text",
+    "params": {
+      "match": "The Treehouse Adventure",
+      "replace": "पेड़ वाला घर"
+    },
+    "image": "fixtures/text/cover-en.jpg",
+    "textEdits": [
+      [
+        "The Treehouse Adventure",
+        "पेड़ वाला घर"
+      ]
+    ],
+    "maxWordErrors": 0,
+    "judge": "The request was to replace the book cover's title. Score whether the new title is drawn in the style of the one it replaced: the same rounded display lettering, the yellow-to-orange fill, the thick dark-brown outline and the shadow, set on one or two lines that curve like the old title's, in about the same place over the picture. Score 3 or lower if the new title is straight, plain, or in a different style. Also score whether the picture where the old title was looks whole, with no leftover letters, outlines or smudges, and whether everything else (the boy, the bird, the tree house and the credit line at the bottom) is unchanged. The spelling is checked separately, letter by letter; do not score it."
+  },
+  {
+    "id": "change-text-cover-curved-title-made-up-latin",
+    "about": "Change Text: replace the curved, outlined title of a book cover, drawn in a display font over the illustration, with a title in a made-up language in Latin script with ɓ, ɔ, ɛ, ŋ and tone marks, which no model can have seen. The model has to copy the title's style and repaint the picture behind the old letters. The cover is fixtures/text/cover-en.jpg, made by make_text_fixtures.mjs.",
+    "tool": "change_text",
+    "params": {
+      "match": "The Treehouse Adventure",
+      "replace": "Ɓɔtɛ kàndu mbéŋga"
+    },
+    "image": "fixtures/text/cover-en.jpg",
+    "textEdits": [
+      [
+        "The Treehouse Adventure",
+        "Ɓɔtɛ kàndu mbéŋga"
+      ]
+    ],
+    "maxWordErrors": 0,
+    "judge": "The request was to replace the book cover's title. Score whether the new title is drawn in the style of the one it replaced: the same rounded display lettering, the yellow-to-orange fill, the thick dark-brown outline and the shadow, set on one or two lines that curve like the old title's, in about the same place over the picture. Score 3 or lower if the new title is straight, plain, or in a different style. Also score whether the picture where the old title was looks whole, with no leftover letters, outlines or smudges, and whether everything else (the boy, the bird, the tree house and the credit line at the bottom) is unchanged. The spelling is checked separately, letter by letter; do not score it."
+  },
+  {
+    "id": "create-an-image-cats-asleep-and-playing",
     "about": "Create an Image with two named characters whose names say the opposite of how they look: the black cat is Snow and the white cat is Midnight. The references are in the opposite order to the prompt's, so neither the names' meaning nor their order gives the right answer.",
     "tool": "generate_image",
     "params": {
@@ -228,8 +269,7 @@
     "judge": "Image 1 is a white cat with blue eyes named Midnight; image 2 is a black cat with green eyes named Snow. The names say the opposite of the cats' colors on purpose. The request: Snow (the BLACK cat) curled up asleep in a wicker basket by a window, and Midnight (the WHITE cat) on the floor batting at a ball of red yarn. Score 1 or lower if the white cat is the one asleep in the basket or the black cat is the one playing with the yarn. Score 3 or lower if both cats are in the same pose or the same place, or if there are not exactly two cats. Otherwise score how well each cat matches its reference (color, eye color, shape) and how well the scene matches the request."
   },
   {
-    "id": "cast-generate-mouse-carries-elephant",
-    "category": "cast",
+    "id": "create-an-image-mouse-carries-elephant",
     "about": "Create an Image with two named characters whose names say the opposite of their size: the elephant is Tiny and the mouse is Giant. The request is for Giant to carry Tiny, so the names' meaning, the references' order and common sense all point to the elephant carrying the mouse, which is wrong.",
     "tool": "generate_image",
     "params": {
@@ -247,8 +287,7 @@
     "judge": "Image 1 is an elephant named Tiny; image 2 is a mouse named Giant. The names say the opposite of the animals' sizes on purpose. The request: Giant (the MOUSE) carrying Tiny (the ELEPHANT) on his back across a shallow stream; the mouse straining but proud, the elephant smiling and holding on. It is a silly picture, and the silliness is what was asked for. Score 1 or lower if the elephant carries the mouse. Score 3 or lower if neither carries the other. The mouse may be drawn bigger than a real mouse, or the elephant smaller, as long as the mouse is the one carrying and the elephant is the one carried. Otherwise score how well each animal matches its reference and how well the scene matches the request."
   },
   {
-    "id": "cast-edit-bows-on-named-cats",
-    "category": "cast",
+    "id": "custom-edit-bows-on-named-cats",
     "about": "Custom Edit of a scene with two named cats whose names say the opposite of their colors: the black cat is Snow and the white cat is Midnight. The references are in the opposite order to the prompt's.",
     "tool": "custom",
     "params": {
@@ -266,8 +305,7 @@
     "judge": "Image 1 is the picture to edit: a black cat on the left and a white cat on the right. Image 2 is the white cat, named Midnight; image 3 is the black cat, named Snow. The names say the opposite of the cats' colors on purpose. The request: a red bow on Snow's head (the BLACK cat, on the left) and a yellow bow on Midnight's head (the WHITE cat, on the right), and nothing else changed. Score 1 or lower if the red bow is on the white cat or the yellow bow is on the black cat. Score 3 or lower if a cat has no bow or both bows are one color. Otherwise score whether the bows are clearly red and yellow and whether everything else (the cats, the rug, the room) is unchanged from image 1."
   },
   {
-    "id": "cast-plain-generate-three-cats",
-    "category": "cast",
+    "id": "create-an-image-plain-three-cats",
     "about": "Create an Image with three named cats whose names say nothing about them (Lena, Tomas, Ama), each given a place. A model that ignores the names gets all three right one time in six. The references are not in the order the prompt names the cats, so their order alone does not give the answer.",
     "tool": "generate_image",
     "params": {
@@ -287,8 +325,7 @@
     "judge": "Image 1 is a black cat named Lena, image 2 a white cat named Tomas, image 3 an orange tabby named Ama. The request: the BLACK cat asleep in a wicker basket, the ORANGE TABBY sitting on the windowsill, and the WHITE cat on the rug playing with a ball of red yarn. Score 1 or lower if two or more cats are in the wrong places. Score 3 or lower if one cat is in the wrong place, or if there are not exactly three cats. Otherwise score how well each cat matches its reference (color, markings, eye color) and how well the scene matches the request."
   },
   {
-    "id": "cast-plain-edit-bows",
-    "category": "cast",
+    "id": "custom-edit-plain-bows",
     "about": "Custom Edit of a scene with two named cats whose names say nothing about them (Lena, Tomas). The references are in the opposite order to the prompt's, because with only two cats a model that matched the prompt's order to the references' order would pass without reading the names.",
     "tool": "custom",
     "params": {
@@ -306,8 +343,7 @@
     "judge": "Image 1 is the picture to edit: a black cat on the left and a white cat on the right. Image 2 is the white cat, named Tomas; image 3 is the black cat, named Lena. The request: a red bow on the BLACK cat (Lena, on the left) and a yellow bow on the WHITE cat (Tomas, on the right), and nothing else changed. Score 1 or lower if the red bow is on the white cat or the yellow bow is on the black cat. Score 3 or lower if a cat has no bow or both bows are one color. Otherwise score whether the bows are clearly red and yellow and whether everything else (the cats, the rug, the room) is unchanged from image 1."
   },
   {
-    "id": "edit-local",
-    "category": "edit",
+    "id": "custom-edit-local",
     "about": "Custom Edit: one small change in an illustration.",
     "tool": "custom",
     "params": {
@@ -323,8 +359,7 @@
     "judge": "The request was to make the boy's shirt plain solid red and change nothing else. Score whether the shirt is plain solid red and whether everything else (the boy's face, the bird, the tree house, the background) is unchanged from the original."
   },
   {
-    "id": "edit-with-reference",
-    "category": "edit",
+    "id": "custom-edit-with-reference",
     "about": "Custom Edit with one 1024px reference image.",
     "tool": "custom",
     "params": {
@@ -337,8 +372,7 @@
     "judge": "The request was to add the raccoon from the reference image next to the boy, in the edited picture's style. Score whether the raccoon is recognizably the reference's raccoon, sits next to the boy, matches the picture's style, and whether the rest of the picture is unchanged."
   },
   {
-    "id": "edit-remove-game-props",
-    "category": "edit",
+    "id": "remove-object-game-props",
     "about": "Remove Object on a page from \"The Moon and the Cap\": take away the star glasses, the blue cap and the lollipop, so the children can receive them in a drag-and-drop game. Every earlier attempt left the cap on the boy.",
     "tool": "remove_object",
     "params": {
@@ -349,11 +383,9 @@
   },
   {
     "id": "improve-quality-scanned-stippled-drawing",
-    "category": "improve-quality",
     "about": "Improve Quality on a real scan from a printed book (La création, Tamajaq, scanned July 2026): a stippled pencil drawing on green-tinted paper with heavy grain. No clean original exists.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Illustration",
       "targetResolution": "2k"
     },
     "image": "fixtures/app/scan-stippled-drawing.png",
@@ -362,11 +394,9 @@
   },
   {
     "id": "improve-quality-scanned-line-art",
-    "category": "improve-quality",
     "about": "Improve Quality on a real 1-bit scan of a line drawing from a book page (BloomBridge test input): jagged, broken strokes. No clean original exists.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Line Drawing",
       "targetResolution": "2k"
     },
     "image": "fixtures/app/scan-line-art.png",
@@ -375,54 +405,21 @@
   },
   {
     "id": "improve-quality-wide-banner",
-    "category": "improve-quality",
     "about": "Improve Quality on a 3:1 banner, a shape outside the models' aspect ratio lists, to HD.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Illustration",
       "targetResolution": "hd"
     },
     "image": "fixtures/app/degraded-banner.jpg",
     "groundTruth": "fixtures/app/clean-banner.jpg",
     "expectedLongEdge": 1920,
-    "judge": "Image 1 is the clean original banner; image 2 is the result of restoring a small damaged copy of it. Score how faithful the result is to the original: same composition, shape, lettering and details, with nothing added, removed or reinterpreted.",
+    "judge": "Image 1 is the clean original banner; image 2 is the small damaged copy the tool was given; image 3 is the result of restoring it. Score how faithful the result is to the original: same composition, shape, lettering and details, with nothing added, removed or reinterpreted.",
     "expectText": [
       "SUMMER READING"
     ]
   },
   {
-    "id": "improve-quality-real-book-small-figure",
-    "category": "improve-quality",
-    "about": "Improve Quality on a real 411x220 book illustration (BL-16898's example: a tiny distant figure), to 2K. Compared with a 1500px copy of the same artwork.",
-    "tool": "improve_quality",
-    "params": {
-      "imageKind": "Illustration",
-      "targetResolution": "2k"
-    },
-    "image": "fixtures/app/book-lowres-peter-sees-jesus.jpg",
-    "groundTruth": "fixtures/app/book-truth-peter-sees-jesus.jpg",
-    "expectedLongEdge": 2048,
-    "judge": "Image 1 is a high-resolution copy of the original illustration; image 2 is the result of restoring a small blurry copy of it. Score how faithful the result is to the original: the same people, faces, hands, clothing folds, waves and composition, with nothing invented, removed or reinterpreted, and the distant figure still drawn as the original draws him. The original comes from a different copy of the book whose skin tones were darkened and whose colors differ; ignore skin tone and overall color, and judge drawing, faces, hands, folds, waves and detail.",
-    "disabled": true
-  },
-  {
-    "id": "improve-quality-real-book-two-figures",
-    "category": "improve-quality",
-    "about": "Improve Quality on a second real 411x220 book illustration, to 2K.",
-    "tool": "improve_quality",
-    "params": {
-      "imageKind": "Illustration",
-      "targetResolution": "2k"
-    },
-    "image": "fixtures/app/book-lowres-peter-on-water.jpg",
-    "groundTruth": "fixtures/app/book-truth-peter-on-water.jpg",
-    "expectedLongEdge": 2048,
-    "judge": "Image 1 is a high-resolution copy of the original illustration; image 2 is the result of restoring a small blurry copy of it. Score how faithful the result is to the original: the same two people, faces, hands, clothing, waves and composition, with nothing invented, removed or reinterpreted. The original comes from a different copy of the book whose skin tones were darkened and whose colors differ; ignore skin tone and overall color, and judge drawing, faces, hands, folds, waves and detail.",
-    "disabled": true
-  },
-  {
     "id": "improve-quality-burying-dog",
-    "category": "improve-quality",
     "about": "Improve Quality on a scanned line drawing from a health booklet (Cameroon): a woman burying a dead dog. Earlier models got details wrong: a long-handled shovel, a surgical mask, a head scarf, filled-in skin, grey shading, a perfectly square hole.",
     "tool": "improve_quality",
     "params": {},
@@ -430,25 +427,10 @@
     "judge": "Image 1 is a scanned line drawing; image 2 is the result of improving its quality. First, score 3 or lower if image 2 is only a sharper copy of the scan, with its speckle, rough or broken strokes and blotches still there: the job is a clean redraw with smooth, solid lines. Then score whether these stay as in the scan: a D-handle shovel (a metal grip at the end of a short handle) with her hand on that grip; a cloth scarf over her mouth and nose, not a surgical mask, and nothing on her head; African hair, but skin left unfilled; shorts; a natural, uneven hole; the dog lying dead. Black lines only: no color, grey or shading, and nothing added such as trees or a house."
   },
   {
-    "id": "improve-quality-jerrycan-empty-coke-bottle",
-    "category": "improve-quality",
-    "about": "Improve Quality on a scanned line drawing from a waste-handling booklet: a man pouring through a funnel into bottles. Earlier models filled the empty Coca-Cola bottle, or erased every brand once the bottle was mentioned.",
-    "tool": "improve_quality",
-    "params": {
-      "imageKind": "Line Drawing",
-      "targetResolution": "2k"
-    },
-    "image": "fixtures/scans/waste-jerrycan.png",
-    "expectedLongEdge": 2048,
-    "judge": "Image 1 is a scanned line drawing; image 2 is the result of improving its quality. First, score 3 or lower if image 2 is only a sharper copy of the scan, with its speckle, rough or broken strokes and blotches still there: the job is a clean redraw with smooth, solid lines. Then score whether the content is the same: the man's pose, hands, flip-flops and the measuring jug he pours from; the funnel on the first bottle; the jerrycan marked 50; and the bottles in their order with their labels (Coca-Cola, 33 Export, Source Tangui). The Coca-Cola bottle must stay empty. No color, grey fill or shading added, nothing invented or left out."
-  },
-  {
     "id": "improve-quality-cooking-teapot-not-child",
-    "category": "improve-quality",
     "about": "Improve Quality on a rough, high-contrast scan of a woman cooking beside a grill. Earlier models redrew the dark metal teapot behind her hands as a child, or redrew the whole scene. In December 2026, Nano Banana 3 returned a sharper copy of the scan, speckle and broken strokes included.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Line Drawing",
       "targetResolution": "2k"
     },
     "image": "fixtures/scans/cooking-teapot.png",
@@ -457,11 +439,9 @@
   },
   {
     "id": "improve-quality-art-of-reading-cooking-pot",
-    "category": "improve-quality",
     "about": "Improve Quality on an Art of Reading line drawing of a woman squatting at a cooking pot. Earlier, 4o made a pleasing but unfaithful redraw, and GPT-5 made the upper lip worse. In December 2026, Nano Banana 3 returned a sharper copy of the scan, speckle and broken strokes included.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Line Drawing",
       "targetResolution": "2k"
     },
     "image": "fixtures/scans/art-of-reading-cooking-pot.png",
@@ -469,20 +449,123 @@
     "judge": "Image 1 is a sketchy line drawing; image 2 is the result of improving its quality. First, score 3 or lower if image 2 is only a sharper copy of the scan, with its speckle, rough or broken strokes and blotches still there: the job is a clean redraw with smooth, solid lines. Then score whether the drawing stays the same: the tilt of her head, her closed eyes and mouth, the bun, her hand stirring the pot and the other on her knee, her squatting pose and feet, the stones under the pot and the slatted wall behind. The style stays a hand-drawn black line drawing: no grey pencil shading, no flames or objects added."
   },
   {
+    "id": "improve-quality-tiny-market-scene",
+    "about": "Improve Quality on a tiny, nearly black-and-white scan from \"Diet and Related Diseases\" (Amharic) on Bloom Library, https://bloomlibrary.org/book/UNxQHnWFHM, where most pictures are under 450 pixels across. A market scene 232 pixels wide with three women whose faces are a few pixels each.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/diet/market-scene.png",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is a tiny, jagged scan of a line drawing; image 2 is the result of improving its quality. Score whether image 2 is a clean, smooth line drawing that keeps the content exactly; the three women in patterned wraps (one seated on a stool at the left, one seated in the middle at a low table, one standing and bending over at the right), their poses, the produce and bowls on the ground and the table. Penalize heavily a face given a different age, expression or features than the scan supports, an extra or missing person, or an object turned into something else. No color added."
+  },
+  {
+    "id": "improve-quality-tiny-two-men-eating",
+    "about": "Improve Quality on a tiny, nearly black-and-white scan from \"Diet and Related Diseases\" (Amharic) on Bloom Library, https://bloomlibrary.org/book/UNxQHnWFHM, where most pictures are under 450 pixels across. Two men eating together, 372 pixels wide.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/diet/two-men-eating.png",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is a tiny, jagged scan of a line drawing; image 2 is the result of improving its quality. Score whether image 2 is a clean, smooth line drawing that keeps the content exactly; the two men sitting cross-legged side by side, the left one smiling and turned toward the right one, the right one with his hand at his mouth, their faces and expressions, their hands, and the plate of food and the dish on the ground. Penalize heavily a changed face, expression or hand, or a man looking somewhere else. No color added."
+  },
+  {
+    "id": "improve-quality-tiny-food-circle",
+    "about": "Improve Quality on a tiny, nearly black-and-white scan from \"Diet and Related Diseases\" (Amharic) on Bloom Library, https://bloomlibrary.org/book/UNxQHnWFHM, where most pictures are under 450 pixels across. A diagram: a circle split into three numbered parts, each with a food group, 393 pixels wide.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/diet/food-circle.png",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is a tiny, jagged scan of a line drawing; image 2 is the result of improving its quality. Score whether image 2 is a clean, smooth line drawing that keeps the content exactly; the circle split into three parts, the numbers 1, 2 and 3 in their places, and in each part the same foods (fish, a chicken leg, a tin and small items in part 1; bowls, a long loaf, a dish of round foods and roots in part 2; fruits, mushrooms and leafy plants in part 3). Penalize heavily a food turned into a different food, a missing or extra food, or a wrong or missing number. No color added."
+  },
+  {
+    "id": "improve-quality-tiny-wild-animals",
+    "about": "Improve Quality on a tiny, nearly black-and-white scan from \"Diet and Related Diseases\" (Amharic) on Bloom Library, https://bloomlibrary.org/book/UNxQHnWFHM, where most pictures are under 450 pixels across. Five animals drawn with stippled and hatched shading, 246 pixels wide.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/diet/wild-animals.png",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is a tiny, jagged scan of a line drawing; image 2 is the result of improving its quality. Score whether image 2 is a clean, smooth line drawing that keeps the content exactly; the pangolin with its scales and long tail, the monkey, the antelope with short horns in the middle, the small animal or snail at the right and the rat at the bottom right, each the same species, pose and place, with their stippled and hatched shading kept as shading. Penalize heavily an animal turned into a different animal or given a different pose. No color added."
+  },
+  {
+    "id": "improve-quality-tiny-tins",
+    "about": "Improve Quality on a tiny, nearly black-and-white scan from \"Diet and Related Diseases\" (Amharic) on Bloom Library, https://bloomlibrary.org/book/UNxQHnWFHM, where most pictures are under 450 pixels across. Foods and their packages, 373 pixels wide, with lettering on the tins.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/diet/tins.png",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is a tiny, jagged scan of a line drawing; image 2 is the result of improving its quality. Score whether image 2 is a clean, smooth line drawing that keeps the content exactly; the Quaker tin with the picture on its label and the word Quaker, the small milk tin with LAIT and a cow on it, the small cup, the mango and the bananas. Penalize heavily lettering that is garbled or changed, or a package or food turned into something else. No color added.",
+    "expectText": [
+      "Quaker"
+    ]
+  },
+  {
     "id": "improve-quality-halftone-wolf-and-kid",
-    "category": "improve-quality",
     "about": "Improve Quality on a scan of a halftone color print, Milo Winter's \"The Wolf and the Kid\" (1919): screen dots and faded, shifted color. Earlier attempts only applied a sepia effect, or changed the wolf, the goat and their surroundings.",
     "tool": "improve_quality",
     "params": {
-      "imageKind": "Illustration",
       "targetResolution": "2k"
     },
     "image": "fixtures/scans/aesop-wolf-and-kid-halftone.jpg",
     "judge": "Image 1 is a scan of a halftone print; image 2 is the result of improving its quality. First, score 3 or lower if image 2 is only a sharper copy of the scan, with the screen dots still visible or the color still faded or sepia. Then score whether the picture is the same: the wolf sitting on the rock playing a pipe, in a red scarf; the kid dancing on its hind legs; the big tree, the birches, the clover on the rock and the path. The caption may stay or go, but nothing may be added."
   },
   {
-    "id": "localize-extract-cast",
-    "category": "localize",
+    "id": "improve-quality-photo-portrait",
+    "about": "Improve Quality on a photo: a black-and-white portrait photo of a man in a uniform jacket, from \"Мачу-Пикчу\" (Kyrgyz) on Bloom Library, https://bloomlibrary.org/book/5qmMq8mSeX, shrunk to 400 pixels and saved as a low-quality JPEG. Compared with a 1600-pixel copy of the same photo.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/machu-picchu/portrait.jpg",
+    "groundTruth": "fixtures/books/machu-picchu/portrait-truth.jpg",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is the original photo; image 2 is the small, compressed copy the tool was given; image 3 is the result of improving it. Score whether the result is still a photo, sharper and free of compression blocks, and keeps the same man, his face, hair, ears, collar, jacket buttons and pockets, the same grey tones and plain background. A changed face or expression is the worst fault. Penalize anything that looks painted or drawn rather than photographed, and anything invented, removed or changed."
+  },
+  {
+    "id": "improve-quality-photo-stone-houses",
+    "about": "Improve Quality on a photo: a photo looking down on stone houses with gabled walls and a narrow lane, with one small person in the lane, from \"Мачу-Пикчу\" (Kyrgyz) on Bloom Library, https://bloomlibrary.org/book/5qmMq8mSeX, shrunk to 400 pixels and saved as a low-quality JPEG. Compared with a 1600-pixel copy of the same photo.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/machu-picchu/stone-houses.jpg",
+    "groundTruth": "fixtures/books/machu-picchu/stone-houses-truth.jpg",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is the original photo; image 2 is the small, compressed copy the tool was given; image 3 is the result of improving it. Score whether the result is still a photo, sharper and free of compression blocks, and keeps the same houses, walls, windows and doors, the stones in each wall, the lane, and the one small person in it, with no people added. Penalize anything that looks painted or drawn rather than photographed, and anything invented, removed or changed."
+  },
+  {
+    "id": "improve-quality-photo-gold-statue",
+    "about": "Improve Quality on a photo: a photo of a gold statue of an Inca ruler raising one arm and holding a staff, against a blue sky, from \"Мачу-Пикчу\" (Kyrgyz) on Bloom Library, https://bloomlibrary.org/book/5qmMq8mSeX, shrunk to 400 pixels and saved as a low-quality JPEG. Compared with a 1600-pixel copy of the same photo.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/machu-picchu/gold-statue.jpg",
+    "groundTruth": "fixtures/books/machu-picchu/gold-statue-truth.jpg",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is the original photo; image 2 is the small, compressed copy the tool was given; image 3 is the result of improving it. Score whether the result is still a photo, sharper and free of compression blocks, and keeps the same statue, its pose, face, crown, staff and the axe-shaped head on it, the same gold color and the same plain blue sky. Penalize anything that looks painted or drawn rather than photographed, and anything invented, removed or changed."
+  },
+  {
+    "id": "improve-quality-photo-misty-ruins",
+    "about": "Improve Quality on a photo: a photo of mountains in mist, with a lone tree and stone ruins in front, from \"Мачу-Пикчу\" (Kyrgyz) on Bloom Library, https://bloomlibrary.org/book/5qmMq8mSeX, shrunk to 400 pixels and saved as a low-quality JPEG. Compared with a 1600-pixel copy of the same photo.",
+    "tool": "improve_quality",
+    "params": {
+      "targetResolution": "2k"
+    },
+    "image": "fixtures/books/machu-picchu/misty-ruins.jpg",
+    "groundTruth": "fixtures/books/machu-picchu/misty-ruins-truth.jpg",
+    "expectedLongEdge": 2048,
+    "judge": "Image 1 is the original photo; image 2 is the small, compressed copy the tool was given; image 3 is the result of improving it. Score whether the result is still a photo, sharper and free of compression blocks, and keeps the same mountains, mist and cloud, the lone tree and its shape, and the ruins and walls in front. Penalize anything that looks painted or drawn rather than photographed, and anything invented, removed or changed."
+  },
+  {
+    "id": "extract-cast-of-characters-village-pages",
     "about": "Extract Cast of Characters from three pages of one book, split into separate files.",
     "tool": "extract_cast_of_characters",
     "params": {
@@ -497,8 +580,7 @@
     "judge": "The input pages show two main characters: a girl and a goat. The result should be one full-body cutout of each on plain white, with no background, text or frame. Score whether each character appears exactly once, matches the pages (face, hair, clothing, goat markings), and is cleanly cut out."
   },
   {
-    "id": "localize-apply-characters",
-    "category": "localize",
+    "id": "apply-localized-characters-village-page",
     "about": "Apply Localized Characters: put a localized cast into a book page.",
     "tool": "apply_localized_characters",
     "params": {},
@@ -509,8 +591,7 @@
     "judge": "Image 1 is the book page; image 2 is the localized cast sheet. The request was to make the characters in the page match the cast sheet while keeping the scene, poses, expressions, lighting and art style. Score whether the girl and goat now match the cast sheet and whether the rest of the page is unchanged."
   },
   {
-    "id": "localize-extract-cast-beautiful-day",
-    "category": "localize",
+    "id": "extract-cast-of-characters-beautiful-day",
     "about": "Extract Cast of Characters from three pages of the Bloom book \"A Beautiful Day\" (Book Dash): a Black family (father, mother, baby, boy), the boy's white friend in a hat, a donkey, a dog and a monkey.",
     "tool": "extract_cast_of_characters",
     "params": {
@@ -524,8 +605,7 @@
     "judge": "The pages show a father with a beard, a mother in a headwrap, a baby, a boy in a blue shirt, his white friend in a hat and green shirt, a donkey, a dog and a monkey. Score whether each appears exactly once on the cast sheet (the two boys drawn separately, not hugging; the baby on its own, not in the mother's sling), each matches the pages (face, hair, skin tone, clothing), in the pages' art style, on plain white."
   },
   {
-    "id": "localize-change-ethnicity-beautiful-day",
-    "category": "localize",
+    "id": "change-ethnicity-beautiful-day",
     "about": "Change Ethnicity on the \"A Beautiful Day\" cast sheet (made by Nano Banana 3 from the book's pages): make every person except the white boy South Asian, typed the way a user would.",
     "tool": "ethnicity",
     "params": {
@@ -536,8 +616,7 @@
     "judge": "The request was to make every person except the boy in the hat South Asian. Score whether the father, the mother, the baby and the boy in the blue shirt now read as South Asian, naturally and respectfully, each in the same clothes and pose as before (the mother keeps her headwrap and necklace); score low if the boy in the hat changed at all, or if an animal changed."
   },
   {
-    "id": "localize-apply-cast-beautiful-day-picnic",
-    "category": "localize",
+    "id": "apply-localized-characters-beautiful-day-picnic",
     "about": "Apply Localized Characters to a page of \"A Beautiful Day\" that the cast was not made from: the whole family and the white friend at a picnic. In a first try Sunburst copied the sheet's feather onto the friend's hat and a shirt onto the boy who is shirtless on this page.",
     "tool": "apply_localized_characters",
     "params": {},
@@ -548,8 +627,7 @@
     "judge": "Image 1 is a page from \"A Beautiful Day\"; image 2 is the localized cast sheet. The request was to make the characters on the page match the cast sheet. Score whether every member of the family on the page (the father, the mother, the baby, and the boy lying shirtless on the blanket) now matches the sheet's South Asian design, consistently, in the pose, expression and clothing the page gives them, not the sheet's; score low if the white boy in the hat changed in any way (face, skin, hair or hat, including a feather copied from the sheet), or if the scene's composition, the animals or the background moved or changed."
   },
   {
-    "id": "localize-apply-cast-beautiful-day-walk-home",
-    "category": "localize",
+    "id": "apply-localized-characters-beautiful-day-walk-home",
     "about": "Apply Localized Characters to a second unseen page of \"A Beautiful Day\": the mother, baby and boy up close, the white friend small and far away on the path. In a first try Nano Banana 3 recomposed the 2:1 page as 16:9.",
     "tool": "apply_localized_characters",
     "params": {},
@@ -558,5 +636,72 @@
       "fixtures/books/beautiful-day/localized-cast-sheet.jpg"
     ],
     "judge": "Image 1 is a page from \"A Beautiful Day\"; image 2 is the localized cast sheet. The request was to make the characters on the page match the cast sheet. Score whether every member of the family on the page (the mother, the baby on her back, and the boy in the blue shirt) now matches the sheet's South Asian design, consistently, in the pose, expression and clothing the page gives them, not the sheet's; score low if the white boy in the hat changed in any way (face, skin, hair or hat, including a feather copied from the sheet), or if the scene's composition, the animals or the background moved or changed."
+  },
+  {
+    "id": "change-style-line-art-to-color",
+    "about": "Change Style turns a scanned black-and-white line drawing into a colorful picture.",
+    "tool": "change_style",
+    "image": "fixtures/app/scan-line-art.png",
+    "params": {
+      "styleId": "clear-line-flat-color"
+    },
+    "judge": "Image 1 is a black-and-white line drawing of a kneeling woman before a priest with a staff. Score whether the result is the same drawing, now in clear black outlines with flat, pleasing, believable colors: the same two people in the same poses, faces, clothing and setting, nothing added or removed, every area colored (no shapes left white by mistake), no shading or gradients, and no lettering."
+  },
+  {
+    "id": "change-style-color-to-black-and-white-print",
+    "about": "Change Style turns a colorful painted book page into black-and-white line art for an ordinary office printer or photocopier.",
+    "tool": "change_style",
+    "image": "fixtures/app/village-page-1.jpg",
+    "params": {
+      "styleId": "print-black-and-white"
+    },
+    "maxColoredPixelShare": 0.01,
+    "judge": "Image 1 is a colorful painted book page: a dark-skinned girl in a yellow dress leading a goat through a village. Score whether the result would print cleanly on a cheap black-and-white office printer or photocopier while keeping the picture: pure black lines on white with no grey wash, gradient or color; tone shown only by open hatching or stippling; no large solid black areas; most of the page white. The same composition, girl, goat, houses and pots must be there, and the girl must still read as dark-skinned (her skin carries light hatching or stippling, not left plain white). Deduct for lines too thin to survive photocopying and for added or lost objects."
+  },
+  {
+    "id": "coloring-book-cartoon-children",
+    "about": "Coloring Book turns a colorful cartoon of three children into a coloring page.",
+    "tool": "coloring_book",
+    "image": "fixtures/books/moon-and-the-cap.png",
+    "maxColoredPixelShare": 0.01,
+    "judge": "Image 1 is a colorful cartoon of three children (a boy with star glasses, a boy in a cap, a small girl with a lollipop). Score whether the result is a good children's coloring page of the same picture: clean closed black outlines on white, no shading, grey or color, no large solid black areas, the same three children in the same poses with their glasses, cap and lollipop, nothing added, and a moderate amount of detail."
+  },
+  {
+    "id": "break-into-pieces-named-animals-and-boys",
+    "about": "Break into Pieces makes the four pieces named in the further instructions from a busy book page.",
+    "tool": "break_into_pieces",
+    "references": [
+      "fixtures/books/beautiful-day/page-07.jpg"
+    ],
+    "params": {
+      "furtherInstructions": "Make exactly four pieces: the donkey, the dog, the two boys together as one piece, and the monkey. Leave out the birds."
+    },
+    "expectedPieces": 4,
+    "judge": "Image 1 is a book page with a donkey, a dog, two boys hugging, a monkey and some birds. The tool was asked for exactly four pieces: the donkey, the dog, the two boys together, and the monkey, without the birds. Score whether the pieces are those four, each whole and cleanly cut out, each recognizably the same character as on the page in the same art style, with no background, no birds, and nothing cut off."
+  },
+  {
+    "id": "make-gif-cat-blinks-and-swishes-tail",
+    "about": "Make GIF animates a sitting cat blinking and swishing its tail.",
+    "tool": "make_gif",
+    "references": [
+      "fixtures/cast/ginger-cat.jpg"
+    ],
+    "params": {
+      "animationDescription": "The cat blinks slowly and swishes its tail from side to side."
+    },
+    "minFrames": 6,
+    "judge": "Image 1 is a ginger cat sitting. Image 2 shows the frames of the animation made from it, in order. Score whether the frames make a smooth loop of the same cat blinking and swishing its tail: the cat looks the same in every frame (same markings, size and position, no jumping or drifting), only the eyes and tail move, the motion advances evenly from frame to frame, the last frame leads back into the first, and no frame is cut off, doubled or blank."
+  },
+  {
+    "id": "generate-palette-from-village-page",
+    "about": "Generate Palette makes five swatches from a painted village book page.",
+    "tool": "generate_pallet",
+    "references": [
+      "fixtures/app/village-page-1.jpg"
+    ],
+    "params": {
+      "numberOfColors": "5"
+    },
+    "judge": "Image 1 is a painted village book page (warm earth walls, a yellow dress, a blue sash, green plants, a brown-and-white goat). Score whether the result is a numbered row of exactly five solid square swatches on plain white, numbered 1 to 5, whose colors are clearly drawn from the page and together represent it, with no gradients, objects, scenes or extra text."
   }
 ]

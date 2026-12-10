@@ -2,46 +2,121 @@
 // Manager runs before it saves the file. Shared by the page and the dev-server
 // middleware, so it imports nothing from Node or the browser.
 
-export const CATEGORIES = [
-  "create",
-  "edit",
-  "text",
-  "cast",
-  "improve-quality",
-  "localize",
-] as const;
-export type Category = (typeof CATEGORIES)[number];
+/**
+ * The sections of the app's tool list, in the order the app shows them
+ * (components/tools/ImageTool.tsx). A tool's `group` names its section; a tool
+ * with no group is in "default", which the app shows first with no heading.
+ */
+export const TOOL_SECTIONS = ["default", "enhance", "localize", "text", "games", "more"] as const;
+export type ToolSection = (typeof TOOL_SECTIONS)[number];
 
-export const CATEGORY_TITLES: Record<Category, string> = {
-  create: "Create",
-  edit: "Edit",
-  text: "Text",
-  cast: "Named Characters",
-  "improve-quality": "Improve Quality",
+/** The app's heading for each section; "default" has none. */
+export const TOOL_SECTION_TITLES: Record<ToolSection, string> = {
+  default: "",
+  enhance: "Enhance",
   localize: "Localize",
+  text: "Text",
+  games: "Games",
+  more: "More",
+};
+
+/** What grouping needs to know about a tool (a subset of ToolDefinition). */
+export interface ToolInfo {
+  id: string;
+  title: string;
+  group?: string;
+  stepNumber?: number;
+}
+
+const sectionOf = (tool: ToolInfo): ToolSection =>
+  TOOL_SECTIONS.includes(tool.group as ToolSection) ? (tool.group as ToolSection) : "default";
+
+/**
+ * The tools in each section of the app's list, in the app's order: the sections
+ * in TOOL_SECTIONS order, and within a section the tools in the order given,
+ * except that numbered tools (the localize steps) go in step order.
+ */
+export const toolsBySection = <T extends ToolInfo>(
+  tools: T[],
+): { section: ToolSection; title: string; tools: T[] }[] =>
+  TOOL_SECTIONS.map((section) => {
+    const inSection = tools
+      .map((tool, index) => ({ tool, index }))
+      .filter(({ tool }) => sectionOf(tool) === section)
+      .sort(
+        (a, b) =>
+          (a.tool.stepNumber ?? Infinity) - (b.tool.stepNumber ?? Infinity) || a.index - b.index,
+      )
+      .map(({ tool }) => tool);
+    return { section, title: TOOL_SECTION_TITLES[section], tools: inSection };
+  });
+
+/**
+ * The cases (by index) under each tool, under each section of the app's tool
+ * list, in the app's order; cases keep their order in the file. Every section
+ * and every tool is listed, with or without cases. `unknownTool` holds the
+ * cases whose tool is not in `tools`.
+ */
+export const groupCasesByTool = <T extends ToolInfo>(
+  cases: { tool: string }[],
+  tools: T[],
+): {
+  sections: { section: ToolSection; title: string; tools: { tool: T; cases: number[] }[] }[];
+  unknownTool: number[];
+} => {
+  const known = new Set(tools.map((t) => t.id));
+  return {
+    sections: toolsBySection(tools).map(({ section, title, tools: inSection }) => ({
+      section,
+      title,
+      tools: inSection.map((tool) => ({
+        tool,
+        cases: cases.flatMap((c, i) => (c.tool === tool.id ? [i] : [])),
+      })),
+    })),
+    unknownTool: cases.flatMap((c, i) => (known.has(c.tool) ? [] : [i])),
+  };
 };
 
 /**
- * The line under a case's name in the list: its tool's title, or nothing when
- * that title only repeats the category heading the case sits under.
+ * Words as part of an id or a folder name: lower case, with a hyphen for each
+ * run of anything but letters and digits. A tool's title starts each case id
+ * ("Create an Image" gives "create-an-image"); a How Much to Do option names a
+ * run folder ("Sharpen and clean up" gives "sharpen-and-clean-up").
  */
-export const caseToolLine = (c: { category: string }, toolTitle: string): string | undefined =>
-  toolTitle.trim().toLowerCase() ===
-  (CATEGORY_TITLES[c.category as Category] ?? "").trim().toLowerCase()
-    ? undefined
-    : toolTitle;
+/** The Improve Quality tool's id, whose cases need an image and a clean original. */
+export const IMPROVE_QUALITY_TOOL_ID = "improve_quality";
+
+export const slugOf = (title: string): string =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 
 /**
- * A case's id as a reader would say it: without its category's prefix (the
- * list already groups by category), hyphens as spaces, first letter capital.
- * "edit-text-replace" in Edit reads "Text replace".
+ * A case's id as a reader would say it: without the slug of its tool's title
+ * that every id starts with (the list already shows the tool), hyphens as
+ * spaces, first letter capital. "custom-edit-text-replace" under Custom Edit
+ * reads "Text replace".
  */
-export const caseTitle = (c: { id: string; category: string }): string => {
-  const prefix = `${c.category}-`;
+export const caseTitle = (c: { id: string }, toolTitle: string): string => {
+  const prefix = `${slugOf(toolTitle)}-`;
   const rest =
-    c.id.startsWith(prefix) && c.id.length > prefix.length ? c.id.slice(prefix.length) : c.id;
+    prefix.length > 1 && c.id.startsWith(prefix) && c.id.length > prefix.length
+      ? c.id.slice(prefix.length)
+      : c.id;
   const words = rest.replace(/-+/g, " ").trim();
   return words ? words[0].toUpperCase() + words.slice(1) : "(no id)";
+};
+
+/**
+ * The heading over a case's results: its tool's title, then its title as
+ * caseTitle derives it from the id but left in lower case, e.g. "Create an
+ * Image: with references".
+ */
+export const caseHeading = (c: { id: string }, toolTitle: string): string => {
+  const title = caseTitle(c, toolTitle);
+  return `${toolTitle}: ${title === "(no id)" ? title : title[0].toLowerCase() + title.slice(1)}`;
 };
 
 /**
@@ -51,7 +126,6 @@ export const caseTitle = (c: { id: string; category: string }): string => {
  */
 export interface EvalCase {
   id: string;
-  category: string;
   about?: string;
   tool: string;
   params?: Record<string, string>;
@@ -70,6 +144,14 @@ export interface EvalCase {
   expectedLongEdge?: number;
   expectText?: string[];
   expectedPieces?: number;
+  /**
+   * The most of the result's pixels, from 0 to 1, that may be colored rather
+   * than black, white or grey (a pixel whose red, green and blue differ by
+   * more than 40). For a tool or style that must give a black-and-white picture.
+   */
+  maxColoredPixelShare?: number;
+  /** For an animated GIF result: the fewest frames it may have. */
+  minFrames?: number;
   judge?: string;
   /** Present and true when the spec and the scorer skip this case. */
   disabled?: boolean;
@@ -79,6 +161,8 @@ export interface EvalCase {
 /** What the validation needs to know about a tool (a subset of ToolDefinition). */
 export interface ToolShape {
   id: string;
+  /** When given, a case's id should start with this title's slugOf. */
+  title?: string;
   editImage?: boolean;
   referenceImages: "0" | "0+" | "1" | "1+";
   parameters: { name: string }[];
@@ -198,8 +282,6 @@ export const validateCases = (cases: unknown, options: ValidationOptions): Probl
       add("error", "id", `The id "${caseId}" is also the id of case ${seen.get(caseId)! + 1}.`);
     if (caseId) seen.set(caseId, seen.get(caseId) ?? caseIndex);
 
-    if (!CATEGORIES.includes(c.category as Category))
-      add("error", "category", `The category must be one of ${CATEGORIES.join(", ")}.`);
     if (typeof c.tool !== "string" || !c.tool) add("error", "tool", "The case has no tool.");
     if (c.about !== undefined && typeof c.about !== "string")
       add("error", "about", "About must be text.");
@@ -279,6 +361,17 @@ export const validateCases = (cases: unknown, options: ValidationOptions): Probl
     if (c.expectedPieces !== undefined && !isPositiveInteger(c.expectedPieces))
       add("error", "expectedPieces", "Expected pieces must be a whole number, 1 or more.");
     if (
+      c.maxColoredPixelShare !== undefined &&
+      !(
+        typeof c.maxColoredPixelShare === "number" &&
+        c.maxColoredPixelShare >= 0 &&
+        c.maxColoredPixelShare <= 1
+      )
+    )
+      add("error", "maxColoredPixelShare", "The colored pixel share must be a number from 0 to 1.");
+    if (c.minFrames !== undefined && !isPositiveInteger(c.minFrames))
+      add("error", "minFrames", "The fewest frames must be a whole number, 1 or more.");
+    if (
       c.expectText !== undefined &&
       (!Array.isArray(c.expectText) ||
         c.expectText.length === 0 ||
@@ -294,9 +387,9 @@ export const validateCases = (cases: unknown, options: ValidationOptions): Probl
         if (c[field] !== undefined)
           add("error", field, `${field} compares with the image to edit, and this case has none.`);
 
-    if ((c.category === "edit" || c.category === "improve-quality") && !c.image)
-      add("error", "image", `A ${c.category} case needs an image to edit.`);
-    if (c.category === "improve-quality" && !c.groundTruth)
+    if (c.tool === IMPROVE_QUALITY_TOOL_ID && !c.image)
+      add("error", "image", "An Improve Quality case needs an image to edit.");
+    if (c.tool === IMPROVE_QUALITY_TOOL_ID && !c.groundTruth)
       add(
         "warning",
         "groundTruth",
@@ -307,6 +400,8 @@ export const validateCases = (cases: unknown, options: ValidationOptions): Probl
       "expectText",
       "expectedLongEdge",
       "expectedPieces",
+      "maxColoredPixelShare",
+      "minFrames",
       "groundTruth",
       "editRegion",
     ].some((field) => c[field] !== undefined);
@@ -321,6 +416,13 @@ export const validateCases = (cases: unknown, options: ValidationOptions): Probl
       const tool = options.tools.find((t) => t.id === c.tool);
       if (!tool) add("error", "tool", `The app has no tool "${c.tool}".`);
       else {
+        const prefix = tool.title ? `${slugOf(tool.title)}-` : "";
+        if (prefix && caseId && !(caseId.startsWith(prefix) && caseId.length > prefix.length))
+          add(
+            "warning",
+            "id",
+            `The id should start with "${prefix}", for its tool ${tool.title}, and go on with what the case tests.`,
+          );
         const editsImage = tool.editImage !== false;
         if (editsImage && !c.image) add("error", "image", "This tool edits an image; choose one.");
         if (!editsImage && c.image)

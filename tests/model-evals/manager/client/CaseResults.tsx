@@ -19,27 +19,42 @@ import {
 } from "@mui/material";
 import { MODEL_CATALOG } from "../../../../lib/modelsCatalog";
 import { LOCAL_DUMMY_MODEL_ID } from "../../../../lib/localModels";
-import { caseTitle, type EvalCase } from "../shared/caseModel";
-import { estimateCost, type CostHistory, type Rating } from "../shared/runModel";
+import { caseHeading, type EvalCase } from "../shared/caseModel";
+import { estimateCost, runsOfCase, type CostHistory, type Rating } from "../shared/runModel";
 import { api, type CaseRunFolder } from "./api";
 import { TOOLS } from "../../../../components/tools/tools-registry";
-import { categoryStyle } from "./categoryStyle";
+import { LIST_COLOR, toolIcon } from "./sectionStyle";
 import {
   EMPTY,
   InputStrip,
   modelName,
   outputImages,
   ParamChips,
-  promptOf,
+  typedTexts,
   RatingCard,
   useRatingKeys,
   Viewer,
 } from "./reviewParts";
-import { inputsNote, runInputs, scorerChecks, whatWasSent, type Output } from "./reviewInputs";
+import { inputsNote, runInputs, whatWasSent, type Output } from "./reviewInputs";
 import { RunProgress } from "./RunsTab";
+import {
+  differingSettings,
+  groupIntoSections,
+  improveQualityOptions,
+  runSettings,
+  summarizeRuns,
+  VARIES,
+  type ResultSection,
+  type RunSetting,
+} from "./resultSections";
+import { IMPROVE_QUALITY_OPTION_PARAM } from "../shared/runModel";
 
 interface CaseOutput extends Output {
   runId: string;
+  /** The group the run is shown in, or null for a tool whose runs are one group. */
+  section: ResultSection | null;
+  /** The settings the run was given (runSettings). */
+  settings: RunSetting[];
 }
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
@@ -73,8 +88,9 @@ const RunCaseDialog = ({
       .then(setHistory)
       .catch(() => setHistory({ byCaseAndModel: {}, byModel: {} }));
   }, []);
+  const runsPerCase = runsOfCase(c, improveQualityOptions()).length;
   const estimate = history
-    ? estimateCost([c.id], models, repeats, history, [LOCAL_DUMMY_MODEL_ID])
+    ? estimateCost([c.id], models, repeats, history, [LOCAL_DUMMY_MODEL_ID], () => runsPerCase)
     : null;
   return (
     <Dialog open onClose={onClose} data-testid="run-case-dialog">
@@ -118,6 +134,12 @@ const RunCaseDialog = ({
             ? `${estimate.runCount} run(s), about ${usd(estimate.runsUsd)}${estimate.guessed ? " (guessed: some models never ran this case)" : ""}.`
             : "Working out the cost…"}
         </Typography>
+        {runsPerCase > 1 && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1, maxWidth: "50ch" }}>
+            How Much to Do is not set, so each model runs once with each of its {runsPerCase}{" "}
+            options.
+          </Typography>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Cancel</Button>
@@ -276,6 +298,122 @@ const WhatWasSent = ({
   );
 };
 
+/** Settings as "Label: value" lines; a value that varies is in a muted color. */
+const SettingLines = ({
+  settings,
+}: {
+  settings: { key: string; label: string; value: string }[];
+}) => (
+  <Box component="table" sx={{ fontSize: 12.5, "& td": { pr: 1.5, verticalAlign: "top" } }}>
+    <tbody>
+      {settings.map((s) => (
+        <tr key={s.key} data-testid={`summary-setting-${s.key}`}>
+          <Box component="td" sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+            {s.label}
+          </Box>
+          <Box
+            component="td"
+            sx={{ color: s.value === VARIES ? "text.secondary" : "text.primary" }}
+          >
+            {s.value}
+          </Box>
+        </tr>
+      ))}
+    </tbody>
+  </Box>
+);
+
+/**
+ * The top right of the pane: the pictures the runs were given, each setting
+ * and the prompt, each with its value when every run had the same one.
+ */
+const RunsSummary = ({ outputs, c }: { outputs: CaseOutput[]; c: EvalCase }) => {
+  const summary = summarizeRuns(
+    outputs.map((o) => ({ settings: o.settings, prompt: o.run?.promptUsed })),
+  );
+  const inputs = runInputs(outputs[0].runId, outputs[0], c).inputs;
+  return (
+    <Box
+      data-testid="runs-summary"
+      sx={{
+        width: 440,
+        flexShrink: 0,
+        p: 1.5,
+        borderRadius: 1.5,
+        background: "rgba(255,255,255,0.03)",
+        border: "1px solid rgba(255,255,255,0.07)",
+      }}
+    >
+      {inputs.length > 0 && <InputStrip inputs={inputs} />}
+      <Label>Settings</Label>
+      {summary.settings.length ? (
+        <SettingLines settings={summary.settings} />
+      ) : (
+        <Typography variant="body2" color="text.secondary">
+          None besides the tool's defaults.
+        </Typography>
+      )}
+      <Label>Prompt</Label>
+      {summary.prompt === null ? (
+        <Typography variant="body2" color="text.secondary">
+          Not recorded.
+        </Typography>
+      ) : summary.prompt === VARIES ? (
+        <Typography variant="body2" color="text.secondary" data-testid="summary-prompt">
+          {VARIES}
+        </Typography>
+      ) : (
+        <Box
+          component="pre"
+          sx={{ ...preSx, maxHeight: 220, overflowY: "auto" }}
+          data-testid="summary-prompt"
+        >
+          {summary.prompt}
+        </Box>
+      )}
+    </Box>
+  );
+};
+
+/**
+ * The heading over one group of an Improve Quality case's runs: the How Much
+ * to Do option (or which other prompt the runs sent), the paragraph of the
+ * prompt that puts a run in the group, and the settings every run in the group had.
+ */
+const GroupHeading = ({ section, items }: { section: ResultSection; items: CaseOutput[] }) => {
+  const summary = summarizeRuns(
+    items.map((o) => ({ settings: o.settings, prompt: o.run?.promptUsed })),
+  );
+  const same = summary.settings.filter(
+    (s) => s.value !== VARIES && s.key !== `params.${IMPROVE_QUALITY_OPTION_PARAM}`,
+  );
+  const prompt = section.paragraph ?? (summary.prompt === VARIES ? null : summary.prompt);
+  return (
+    <Box sx={{ mb: 1.5, pb: 1, borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+      <Typography component="h3" sx={{ fontSize: 17, fontWeight: 600 }}>
+        {section.option ? `How Much to Do: ${section.heading}` : section.heading}
+      </Typography>
+      {same.length > 0 && <SettingLines settings={same} />}
+      {prompt ? (
+        <Box component="details" sx={{ mt: 0.5, fontSize: 12.5 }}>
+          <Box component="summary" sx={{ cursor: "pointer", color: "text.secondary" }}>
+            {section.paragraph ? "The prompt's first paragraph" : "The prompt"}
+          </Box>
+          <Box component="pre" sx={preSx} data-testid="group-prompt">
+            {prompt}
+          </Box>
+        </Box>
+      ) : (
+        summary.prompt === VARIES && (
+          <Typography variant="caption" color="text.secondary">
+            The prompt differs between these runs; each run folder's details below show it.
+          </Typography>
+        )
+      )}
+    </Box>
+  );
+};
+
 export const CaseResults = ({
   c,
   active,
@@ -303,6 +441,9 @@ export const CaseResults = ({
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState(0);
   const [viewing, setViewing] = useState(false);
+  // Whether the run in progress was started from this pane just now: only then
+  // does its progress scroll into view, so that opening a case never scrolls.
+  const [startedHere, setStartedHere] = useState(false);
   const noteRefs = useRef(new Map<string, HTMLInputElement>());
   // Ratings by run folder, then by output folder.
   const [ratings, setRatings] = useState<Record<string, Record<string, Rating>>>({});
@@ -329,26 +470,36 @@ export const CaseResults = ({
     () => (folders && runFilter ? folders.filter((f) => f.id === runFilter) : folders),
     [folders, runFilter],
   );
-  const outputs = useMemo<CaseOutput[]>(
-    () =>
-      (shownFolders ?? []).flatMap((f) =>
-        [...f.runs]
-          .sort(
-            (a, b) =>
-              (a.run?.model ?? "").localeCompare(b.run?.model ?? "") ||
-              (a.run?.repeat ?? 0) - (b.run?.repeat ?? 0),
-          )
-          .map(({ folder, run }) => ({
-            runId: f.id,
-            folder,
-            run,
-            caseId: c.id,
-            score: f.scores.find((s) => s.folder === folder),
-            images: outputImages(f.id, folder, run),
-          })),
+  // The runs in their groups (for Improve Quality, one per How Much to Do
+  // option), and within a group by run folder, newest first; `outputs` is that
+  // order, which the rating keys move through.
+  const groups = useMemo(() => {
+    const all = (shownFolders ?? []).flatMap((f) =>
+      [...f.runs]
+        .sort(
+          (a, b) =>
+            (a.run?.model ?? "").localeCompare(b.run?.model ?? "") ||
+            (a.run?.repeat ?? 0) - (b.run?.repeat ?? 0),
+        )
+        .map(({ folder, run }) => ({ f, folder, run })),
+    );
+    return groupIntoSections(c.tool, all, (o) => o.run?.promptUsed).map(({ section, items }) => ({
+      section,
+      items: items.map(
+        ({ f, folder, run }): CaseOutput => ({
+          runId: f.id,
+          folder,
+          run,
+          caseId: c.id,
+          score: f.scores.find((s) => s.folder === folder),
+          images: outputImages(f.id, folder, run),
+          section,
+          settings: runSettings(run, f.caseSnapshot ?? c, section),
+        }),
       ),
-    [shownFolders, c.id],
-  );
+    }));
+  }, [shownFolders, c]);
+  const outputs = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const keyOf = (o: CaseOutput) => `${o.runId}/${o.folder}`;
   const ratingOf = (o: CaseOutput) => ratingsRef.current[o.runId]?.[o.folder] ?? EMPTY;
 
@@ -387,14 +538,19 @@ export const CaseResults = ({
 
   const start = (models: string[], repeats: number) => {
     onCloseRunDialog?.();
+    const expected = runsOfCase(c, improveQualityOptions()).length * models.length * repeats;
     api
       .startRun({
         cases: [c.id],
         models,
         repeats,
-        concurrency: Math.min(2, models.length * repeats),
+        concurrency: Math.min(2, expected),
+        expected,
       })
-      .then(({ runId }) => onStarted?.(runId))
+      .then(({ runId }) => {
+        setStartedHere(true);
+        onStarted?.(runId);
+      })
       .catch((e: Error) => setError(e.message));
   };
 
@@ -407,47 +563,47 @@ export const CaseResults = ({
     }
   };
 
-  let index = 0;
-  const newest = outputs[0];
-  const prompt = promptOf(c);
-  const checks = scorerChecks(c);
-  const { color, Icon } = categoryStyle(c.category);
+  // The newest run folder's details open, in the first group that has it.
+  const newestFolder = shownFolders?.[0]?.id;
+  const newest = outputs.find((o) => o.runId === newestFolder) as CaseOutput;
+  const typed = typedTexts(c);
+  const Icon = toolIcon(c.tool);
+  const heading = caseHeading(c, TOOLS.find((t) => t.id === c.tool)?.title ?? c.tool);
   return (
     <Box>
       <Box sx={{ display: "flex", gap: 3, alignItems: "flex-start", mb: 2.5 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, flexWrap: "wrap" }}>
-            <Icon sx={{ color, fontSize: 22 }} />
-            <Tooltip title={`id: ${c.id}`} placement="top-start">
+            <Icon sx={{ color: LIST_COLOR, fontSize: 18 }} />
+            <Tooltip title={`id: ${c.id} · tool: ${c.tool}`} placement="top-start">
               <Typography
                 component="h2"
-                sx={{ fontSize: 22, fontWeight: 600, letterSpacing: -0.2 }}
+                sx={{ fontSize: 15, fontWeight: 600, color: "text.secondary" }}
               >
-                {caseTitle(c)}
-              </Typography>
-            </Tooltip>
-            <Tooltip title={`tool: ${c.tool}`}>
-              <Typography color="text.secondary" sx={{ fontSize: 14 }}>
-                {TOOLS.find((t) => t.id === c.tool)?.title ?? c.tool}
+                {heading}
               </Typography>
             </Tooltip>
             <ParamChips c={c} />
           </Box>
+          {/* What the person typed is what a reviewer reads first, so it is the
+              largest text here. */}
+          {typed.map((t) => (
+            <Box key={t.label} sx={{ mt: 1.25, maxWidth: "70ch" }} data-testid="typed-text">
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                {t.label}
+              </Typography>
+              <Typography sx={{ fontSize: 22, lineHeight: 1.35, fontWeight: 500 }}>
+                {t.text}
+              </Typography>
+            </Box>
+          ))}
           {c.about && (
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
               {c.about}
             </Typography>
           )}
-          {prompt && (
-            <Typography variant="body2" sx={{ mt: 1.25, maxWidth: "80ch" }}>
-              <Box component="span" sx={{ color: "text.secondary", fontWeight: 600 }}>
-                {prompt.label}:{" "}
-              </Box>
-              {prompt.text}
-            </Typography>
-          )}
           {c.judge && (
-            <Typography variant="body2" sx={{ mt: 0.75, maxWidth: "80ch" }}>
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75, maxWidth: "80ch" }}>
               <Box component="span" sx={{ color: "text.secondary", fontWeight: 600 }}>
                 Judge rubric:{" "}
               </Box>
@@ -455,6 +611,7 @@ export const CaseResults = ({
             </Typography>
           )}
         </Box>
+        {outputs.length > 0 && <RunsSummary outputs={outputs} c={c} />}
       </Box>
       {error && (
         <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2 }}>
@@ -462,7 +619,12 @@ export const CaseResults = ({
         </Alert>
       )}
       {runningId && (
-        <RunProgress key={runningId} runId={runningId} onProgress={onProgress} scrollOnMount />
+        <RunProgress
+          key={runningId}
+          runId={runningId}
+          onProgress={onProgress}
+          scrollOnMount={startedHere}
+        />
       )}
       {shownFolders === null ? (
         <Typography color="text.secondary">Reading this case's runs…</Typography>
@@ -473,81 +635,103 @@ export const CaseResults = ({
             : "This case has not run yet. Run this case, above, runs it on the models you choose."}
         </Typography>
       ) : (
-        <>
-          {shownFolders.map((f) => {
-            const items = outputs.filter((o) => o.runId === f.id);
-            // A pass or fail with no number still counts as reviewed.
-            const reviewed = items.filter((o) => {
-              const r = ratings[f.id]?.[o.folder];
-              return r?.rating != null || r?.verdict != null;
-            }).length;
-            return (
-              <Box key={f.id} sx={{ mb: 3 }} data-testid={`case-run-${f.id}`}>
-                <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
-                  {when(f)}
-                  <Typography
-                    component="span"
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ ml: 1.5, fontFamily: "monospace" }}
+        groups.map(({ section, items: inGroup }) => (
+          <Box
+            key={section?.key ?? "all"}
+            sx={{ mb: section ? 4 : 0 }}
+            data-testid={section ? `result-group-${section.key}` : undefined}
+          >
+            {section && <GroupHeading section={section} items={inGroup} />}
+            {shownFolders
+              .filter((f) => inGroup.some((o) => o.runId === f.id))
+              .map((f) => {
+                const items = inGroup.filter((o) => o.runId === f.id);
+                const groupSettings = inGroup.map((o) => o.settings);
+                // A pass or fail with no number still counts as reviewed.
+                const reviewed = items.filter((o) => {
+                  const r = ratings[f.id]?.[o.folder];
+                  return r?.rating != null || r?.verdict != null;
+                }).length;
+                return (
+                  <Box
+                    key={f.id}
+                    sx={{ mb: 3 }}
+                    data-testid={`case-run-${f.id}${section ? `-${section.key}` : ""}`}
                   >
-                    {f.id}
-                  </Typography>
-                  <Typography
-                    component="span"
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ ml: 1.5 }}
-                  >
-                    {reviewed} of {items.length} reviewed
-                  </Typography>
-                </Typography>
-                <WhatWasSent
-                  folder={f}
-                  outputs={items}
-                  c={f.caseSnapshot ?? c}
-                  open={f.id === newest?.runId}
-                />
-                <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
-                    gap: 2,
-                  }}
-                >
-                  {items.map((o) => {
-                    const i = index++;
-                    return (
-                      <RatingCard
-                        key={keyOf(o)}
-                        checks={checks}
-                        output={o}
-                        rating={ratings[o.runId]?.[o.folder] ?? EMPTY}
-                        focused={active && focused !== undefined && keyOf(focused) === keyOf(o)}
-                        onFocus={() => setFocus(i)}
-                        onOpen={() => {
-                          setFocus(i);
-                          setViewing(true);
-                        }}
-                        onRate={(r) => rate(o, r)}
-                        noteRef={(el) => {
-                          if (el) noteRefs.current.set(keyOf(o), el);
-                          else noteRefs.current.delete(keyOf(o));
-                        }}
+                    <Typography sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
+                      {when(f)}
+                      <Typography
+                        component="span"
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ ml: 1.5, fontFamily: "monospace" }}
+                      >
+                        {f.id}
+                      </Typography>
+                      <Typography
+                        component="span"
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ ml: 1.5 }}
+                      >
+                        {reviewed} of {items.length} reviewed
+                      </Typography>
+                    </Typography>
+                    <Box
+                      sx={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
+                        gap: 2,
+                      }}
+                    >
+                      {items.map((o) => {
+                        const i = outputs.indexOf(o);
+                        return (
+                          <RatingCard
+                            key={keyOf(o)}
+                            c={c}
+                            output={o}
+                            runId={o.runId}
+                            settings={differingSettings(
+                              o.settings,
+                              groupSettings,
+                              section ? [`params.${IMPROVE_QUALITY_OPTION_PARAM}`] : [],
+                            )}
+                            rating={ratings[o.runId]?.[o.folder] ?? EMPTY}
+                            focused={active && focused !== undefined && keyOf(focused) === keyOf(o)}
+                            onFocus={() => setFocus(i)}
+                            onOpen={() => {
+                              setFocus(i);
+                              setViewing(true);
+                            }}
+                            onRate={(r) => rate(o, r)}
+                            noteRef={(el) => {
+                              if (el) noteRefs.current.set(keyOf(o), el);
+                              else noteRefs.current.delete(keyOf(o));
+                            }}
+                          />
+                        );
+                      })}
+                    </Box>
+                    <Box sx={{ mt: 1.5 }}>
+                      <WhatWasSent
+                        folder={f}
+                        outputs={items}
+                        c={f.caseSnapshot ?? c}
+                        open={items.includes(newest)}
                       />
-                    );
-                  })}
-                </Box>
-              </Box>
-            );
-          })}
-        </>
+                    </Box>
+                  </Box>
+                );
+              })}
+          </Box>
+        ))
       )}
       {viewing && focused && (
         <Viewer
           output={focused}
           inputs={runInputs(focused.runId, focused, c).inputs}
-          title={caseTitle(c)}
+          title={heading}
           rating={ratings[focused.runId]?.[focused.folder] ?? EMPTY}
           onClose={() => setViewing(false)}
         />

@@ -223,3 +223,17 @@ export const saveRating = (runDir: string, folder: string, rating: Rating): Rati
   writeFileAtomic(file, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
 };
+
+/** The content type the server sends for each file extension it serves. */
+export const CONTENT_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".html": "text/html; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".log": "text/plain; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".json": "application/json",
+};

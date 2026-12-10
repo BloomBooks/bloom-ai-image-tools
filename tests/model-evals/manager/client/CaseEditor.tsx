@@ -30,15 +30,13 @@ import {
 } from "../../../../lib/aspectRatios";
 import type { ToolParameter } from "../../../../types";
 import {
-  CATEGORIES,
-  CATEGORY_TITLES,
   withoutReference,
   withReferenceName,
   type EvalCase,
   type Problem,
 } from "../shared/caseModel";
 import { fixtureUrl } from "./api";
-import { categoryStyle, checkerboard } from "./categoryStyle";
+import { checkerboard, LIST_COLOR } from "./sectionStyle";
 import { FixturePicker } from "./FixturePicker";
 
 // From the docstring of score_model_evals.py.
@@ -55,7 +53,7 @@ const HELP = {
   editRegion:
     "The box, in the source image's pixels, that the edit is meant to change. The scorer measures the mean change (0-255) outside it. Measured, not a pass/fail check. Drag on the image to draw it.",
   groundTruth:
-    "The clean original that the damaged input was made from (Improve Quality). The scorer reports SSIM and PSNR of the result against it, beside a plain Lanczos enlargement of the input; scoring below the plain enlargement means the model moved or changed what was there. When set, the judge sees this and the result instead of the inputs.",
+    "The clean original that the damaged input was made from (Improve Quality). The scorer reports SSIM and PSNR of the result against it, beside a plain Lanczos enlargement of the input; scoring below the plain enlargement means the model moved or changed what was there. When set, the judge sees this, the image to edit and the result, in that order, and is told that detail the image to edit no longer shows cannot be recovered.",
   expectedLongEdge:
     "Improve Quality: the result's long edge must be at least this many pixels, and its shape must match the input's within 1%.",
   expectText:
@@ -64,8 +62,7 @@ const HELP = {
   judge:
     "The rubric the judge model scores the result against, 0-10, naming what is wrong. Say which image is which (the order is: image to edit, references, result; or ground truth, result).",
   disabled: "A switched-off case stays in cases.json, and the spec and the scorer skip it.",
-  id: "Names the run folders <id>--<model>--<repeat>: lowercase letters, digits and single hyphens.",
-  category: "The scorer recommends one model per category.",
+  id: "Names the run folders <id>--<model>--<repeat>: lowercase letters, digits and single hyphens. It starts with its tool's title in that form (custom-edit-, create-an-image-), and the list shows the rest as the case's name.",
   about: "What this case tests, for the report.",
 };
 
@@ -630,7 +627,7 @@ export const CaseEditor = ({
   const unknownParams = Object.keys(value.params ?? {}).filter(
     (name) => !tool?.parameters.some((p) => p.name === name),
   );
-  const accent = categoryStyle(value.category).color;
+  const accent = LIST_COLOR;
   const referencesHelp = `${HELP.references}${tool ? ` This tool takes ${{ "0": "none", "0+": "any number", "1": "exactly one", "1+": "one or more" }[tool.referenceImages]}.` : ""}`;
 
   const picked = (path: string) => {
@@ -652,7 +649,7 @@ export const CaseEditor = ({
       <Box
         sx={{
           display: "grid",
-          gridTemplateColumns: "minmax(260px, 1.4fr) minmax(170px, 0.7fr) minmax(240px, 1fr) auto",
+          gridTemplateColumns: "minmax(260px, 1.4fr) minmax(240px, 1fr) auto",
           gap: 2,
           alignItems: "start",
         }}
@@ -670,28 +667,6 @@ export const CaseEditor = ({
             }}
           />
           <ProblemText problems={problems} field="id" />
-        </Cell>
-        <Cell label="Category" help={HELP.category}>
-          <TextField
-            select
-            size="small"
-            fullWidth
-            value={value.category}
-            onChange={(e) => set("category", e.target.value)}
-          >
-            {CATEGORIES.map((c) => {
-              const { color, Icon } = categoryStyle(c);
-              return (
-                <MenuItem key={c} value={c}>
-                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                    <Icon sx={{ fontSize: 18, color }} />
-                    {CATEGORY_TITLES[c]}
-                  </Box>
-                </MenuItem>
-              );
-            })}
-          </TextField>
-          <ProblemText problems={problems} field="category" />
         </Cell>
         <Cell label="Tool" help={tool ? `In cases.json: "tool": "${tool.id}"` : undefined}>
           <TextField

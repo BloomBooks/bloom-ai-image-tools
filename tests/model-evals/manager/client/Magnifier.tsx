@@ -4,7 +4,7 @@
 import { useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Box, type SxProps, type Theme } from "@mui/material";
-import { checkerboard } from "./categoryStyle";
+import { checkerboard } from "./sectionStyle";
 
 /** The magnified circle's diameter, in CSS pixels. */
 export const LOUPE_SIZE = 300;

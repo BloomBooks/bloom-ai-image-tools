@@ -1,12 +1,16 @@
-"""Score a model-evals run and recommend a model for each category of tool.
+"""Score a model-evals run and recommend a model for each tool.
 
 The Playwright spec tests/model-evals/model-evals.spec.ts runs each case in
 cases.json through the real app on each model and saves, per run, a folder
-<caseId>--<model>--<repeat>/ holding run.json and the images the run produced.
-This script reads that output folder and writes, into the same folder:
+<caseId>--<model>--<repeat>/ (or <caseId>--<model>--<option>--<repeat>/ for one
+How Much to Do option of an Improve Quality case) holding run.json and the
+images the run produced. This script takes the case and model from run.json and
+uses the folder's name only as the run's key. It reads the output folder and
+writes, into the same folder:
 
   scores.json   every run's measurements and verdict
-  report.md     per-category tables and the recommendation for each category
+  report.md     per-tool tables and the recommendation for each tool, in the
+                order of the app's tool list (its sections, then its tools)
   report.html   the same, with the result pictures beside the numbers
 
 Run:
@@ -20,13 +24,14 @@ Judging, in order of precedence:
      {"<run folder>": {"rating": 0-10 | null, "verdict": "pass" | "fail" | null,
      "note": "..."}}. A rating replaces the judge's score; a verdict replaces the
      pass/fail the checks gave.
-  2. judgments.json: {"<run folder>": {"score": 0-10, "problems": "...",
-     "by": "<who judged>"}}, written by agents that look at the pictures on the
+  2. judgments.json: {"<run folder>": {"score": 0-10, "cons": ["..."],
+     "pros": ["..."], "by": "<who judged>"}}, one problem or one strength per
+     item (older judgments have one "problems" paragraph instead), written by agents that look at the pictures on the
      developer's Claude subscription. Each scoring writes judge-requests.json,
      the runs still waiting for a judge with the prompt and the image paths;
      judge them, then score again.
   3. With --api-judge only: JUDGE_MODEL through OpenRouter, billed to the key.
-While any run waits for a judge, no category gets a recommendation.
+While any run waits for a judge, no tool gets a recommendation.
 
 WHAT IS MEASURED
 Hard checks (a run that fails one fails, whatever the judge says):
@@ -42,12 +47,19 @@ Hard checks (a run that fails one fails, whatever the judge says):
   - `expectedLongEdge` (Improve Quality): the result's long edge must be at
     least that, and its shape must match the input's within 1%.
   - `expectedPieces`: a tool that splits its result must produce that many.
+  - `maxColoredPixelShare`: at most that share of the result's pixels (0-1)
+    may be colored, a colored pixel being one whose red, green and blue differ
+    by more than COLORED_PIXEL_SPREAD. For a black-and-white result.
+  - `minFrames`: an animated GIF result must have at least that many frames.
+    The judge sees its frames laid out in order on one sheet (frames.png).
 Measured, not judged:
   - `groundTruth` (Improve Quality): SSIM and PSNR of the result against the
     clean original the damaged input was made from, both at the original's
     size, beside the same numbers for a plain Lanczos enlargement of the input.
     A restoration that scores below the plain enlargement has moved or changed
-    what was there.
+    what was there. The judge sees the clean original, the damaged input and
+    the result, and is told that detail the damaged input no longer shows is
+    not a fault.
   - `editRegion`: the mean change (0-255) outside that box of the source.
 Judged:
   - `judge`: a judge (see above) scores the result 0-10 against the case's
@@ -55,7 +67,7 @@ Judged:
     judge_images().
 
 RECOMMENDATION RULE (the audience is more sensitive to cost than to time)
-For each category, a model is eligible when every one of its runs passed the
+For each tool, a model is eligible when every one of its runs passed the
 hard checks. Among eligible models, the recommendation is the cheapest whose
 mean judge score is within JUDGE_MARGIN of the best eligible model's. For
 Improve Quality, which must be trustworthy every time, a model is eligible
@@ -81,6 +93,11 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
+TOOLS_REGISTRY = HERE.parent.parent / "components" / "tools" / "tools-registry.ts"
+# The sections of the app's tool list, in the order components/tools/ImageTool.tsx
+# shows them, with their headings. A tool with no group is in "default", shown
+# first with no heading.
+TOOL_SECTIONS = {"default": "", "enhance": "Enhance", "localize": "Localize", "text": "Text", "games": "Games", "more": "More"}
 API = "https://openrouter.ai/api/v1"
 OCR_MODEL = "google/gemini-3.8-flash"
 JUDGE_MODEL = "anthropic/claude-sonnet-5.5"
@@ -93,6 +110,69 @@ VIEW_EDGE = 1568
 # How many times a result whose text fails is read before the failure counts
 # (see score_run).
 TEXT_READS = 3
+
+
+# ---------------------------------------------------------------- tools
+
+
+def read_tools(source):
+    """The tools defined in the text of tools-registry.ts, in the order of the app's list.
+
+    Each is {"id", "title", "section"}. The formatter keeps the file in one shape
+    (see manager/server/toolDefaults.ts): each tool is an object whose "{" and
+    "}," sit on lines of their own, indented 4 spaces, with its fields on lines
+    indented 6. An id may be a constant that the file defines as a string.
+    Within a section, numbered tools (stepNumber) go in step order, the rest in
+    file order.
+    """
+    constants = dict(re.findall(r'^export const (\w+) = "([^"]*)";', source, re.M))
+    tools, current = [], None
+    for line in source.splitlines():
+        if line == "    {":
+            current = {}
+        elif line == "    }," and current is not None:
+            if "id" in current and "title" in current:
+                tools.append(current)
+            current = None
+        elif current is not None and (m := re.match(r"^      (id|title|group|stepNumber): (.+?),?$", line)):
+            field, value = m.groups()
+            if value.startswith('"') and value.endswith('"'):
+                value = json.loads(value)
+            elif field == "stepNumber":
+                value = int(value)
+            elif field == "id":
+                value = constants.get(value, value)
+            current[field] = value
+    sections = list(TOOL_SECTIONS)
+    order = sorted(
+        range(len(tools)),
+        key=lambda i: (
+            sections.index(tools[i].get("group")) if tools[i].get("group") in sections else 0,
+            tools[i].get("stepNumber", float("inf")),
+            i,
+        ),
+    )
+    return [
+        {
+            "id": tools[i]["id"],
+            "title": tools[i]["title"],
+            "section": tools[i]["group"] if tools[i].get("group") in sections else "default",
+        }
+        for i in order
+    ]
+
+
+def app_tools():
+    return read_tools(TOOLS_REGISTRY.read_text(encoding="utf-8"))
+
+
+def tool_heading(tool_id, tools):
+    """The tool's section and title as the report heads its table, e.g. "Enhance: Improve Quality"."""
+    tool = next((t for t in tools if t["id"] == tool_id), None)
+    if tool is None:
+        return tool_id
+    section = TOOL_SECTIONS[tool["section"]]
+    return f"{section}: {tool['title']}" if section else tool["title"]
 
 
 # ---------------------------------------------------------------- OpenRouter
@@ -160,14 +240,43 @@ def normalize(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def word_differences(expected, got):
+def word_span(words, phrase):
+    """Where the words of `phrase` start and end in `words`, or None."""
+    part = normalize(phrase).split()
+    for i in range(len(words) - len(part) + 1):
+        if part and words[i : i + len(part)] == part:
+            return i, i + len(part)
+    return None
+
+
+def word_differences(expected, got, inside=()):
+    """The words of `got` that differ from `expected`, as a count and a list of
+    changes, and separately the changes that fall within one of the phrases
+    `inside` (each a text that the edit was asked to write), as a list for each
+    phrase. A change there is already reported as that text missing, so it is
+    not also a word wrong elsewhere."""
     want, have = normalize(expected).split(), normalize(got).split()
-    changes, count = [], 0
+    spans = [word_span(want, phrase) for phrase in inside]
+    changes, count, within = [], 0, [[] for _ in inside]
     for op, a1, a2, b1, b2 in difflib.SequenceMatcher(None, want, have, autojunk=False).get_opcodes():
-        if op != "equal":
+        if op == "equal":
+            continue
+        change = f"'{' '.join(want[a1:a2])}' -> '{' '.join(have[b1:b2])}'"
+        # An inserted word (a1 == a2) is inside a span when it lands strictly within it.
+        at = next(
+            (
+                i
+                for i, span in enumerate(spans)
+                if span and span[0] <= a1 and a2 <= span[1] and (a1 < a2 or span[0] < a1 < span[1])
+            ),
+            None,
+        )
+        if at is not None:
+            within[at].append(change)
+        else:
             count += max(a2 - a1, b2 - b1)
-            changes.append(f"'{' '.join(want[a1:a2])}' -> '{' '.join(have[b1:b2])}'")
-    return count, changes
+            changes.append(change)
+    return count, changes, within
 
 
 # ---------------------------------------------------------------- pixels
@@ -209,6 +318,46 @@ def fidelity(result_path, truth_path, input_path):
     }
 
 
+COLORED_PIXEL_SPREAD = 40
+
+
+def colored_pixel_share(path):
+    """The share of the picture's pixels whose red, green and blue differ by more than COLORED_PIXEL_SPREAD."""
+    pixels = np.asarray(Image.open(path).convert("RGB")).astype(int)
+    spread = pixels.max(axis=2) - pixels.min(axis=2)
+    return round(float((spread > COLORED_PIXEL_SPREAD).mean()), 4)
+
+
+def gif_frames(path):
+    """Every frame of an animated GIF, as RGB pictures, with any transparent background shown as white (the page it would sit on)."""
+    image = Image.open(path)
+    frames = []
+    for index in range(getattr(image, "n_frames", 1)):
+        image.seek(index)
+        frame = image.convert("RGBA")
+        on_white = Image.new("RGBA", frame.size, (255, 255, 255, 255))
+        frames.append(Image.alpha_composite(on_white, frame).convert("RGB"))
+    return frames
+
+
+def frame_sheet(frames, out_path, columns=4, edge=320):
+    """The frames in order, left to right and top to bottom, on one picture that a judge can see."""
+    cells = []
+    for frame in frames:
+        cell = frame.copy()
+        cell.thumbnail((edge, edge), Image.LANCZOS)
+        cells.append(cell)
+    width = max(c.width for c in cells)
+    height = max(c.height for c in cells)
+    rows = (len(cells) + columns - 1) // columns
+    gap = 8
+    sheet = Image.new("RGB", (columns * (width + gap) + gap, rows * (height + gap) + gap), (128, 128, 128))
+    for i, cell in enumerate(cells):
+        sheet.paste(cell, (gap + (i % columns) * (width + gap), gap + (i // columns) * (height + gap)))
+    sheet.save(out_path)
+    return out_path
+
+
 def outside_change(source_path, result_path, region):
     source = Image.open(source_path).convert("RGB")
     result = Image.open(result_path).convert("RGB").resize(source.size, Image.LANCZOS)
@@ -231,9 +380,11 @@ def main_result(run_dir, run):
 
 
 def judge_images(case, result, by_role):
-    """What the judge sees, in the order the rubric names them."""
+    """What the judge sees, in the order the rubric names them. An animated GIF is shown as its sheet of frames."""
+    if result is not None and result.suffix.lower() == ".gif":
+        result = result.with_name("frames.png")
     if case.get("groundTruth"):
-        return [HERE / case["groundTruth"], result]
+        return [HERE / case["groundTruth"], HERE / case["image"], result]
     images = [HERE / case["image"]] if case.get("image") else []
     images += [HERE / p for p in case.get("references", [])]
     if by_role.get("piece"):
@@ -241,10 +392,22 @@ def judge_images(case, result, by_role):
     return images + [result]
 
 
+# A damaged copy can lose detail completely (a pattern blurred to a smear), and
+# no model can bring that back, so the judge does not count it against one.
+UNRECOVERABLE_DETAIL = (
+    "Detail that image 2 no longer shows cannot be recovered, so a difference from image 1 in such a "
+    "detail is not a fault. Anything the result adds that neither image 1 nor image 2 shows is a fault.\n\n"
+)
+
+
 def judge_prompt(case):
     order = []
     if case.get("groundTruth"):
-        order = ["image 1: the clean original", "image 2: the result"]
+        order = [
+            "image 1: the clean original",
+            "image 2: the damaged copy the tool was given",
+            "image 3: the result",
+        ]
     else:
         n = 1
         if case.get("image"):
@@ -255,15 +418,22 @@ def judge_prompt(case):
             name = names[i] if i < len(names) else ""
             order.append(f'image {n}: a reference image, showing "{name}"' if name else f"image {n}: a reference image")
             n += 1
-        order.append(f"image {n} onward: the result" if case.get("expectedPieces") else f"image {n}: the result")
+        if case.get("expectedPieces"):
+            order.append(f"image {n} onward: the result")
+        elif case.get("minFrames"):
+            order.append(f"image {n}: the frames of the resulting animation, in order from left to right and top to bottom")
+        else:
+            order.append(f"image {n}: the result")
     return (
         "You are checking the output of an AI image tool for a children's book publishing app. "
         f"The tool was asked: {json.dumps(case.get('params', {}))}.\n"
         f"Images, in order: {'; '.join(order)}.\n\n"
         f"Rubric: {case['judge']}\n\n"
+        f"{UNRECOVERABLE_DETAIL if case.get('groundTruth') else ''}"
         "Look closely before scoring. Reply with only a JSON object: "
         '{"score": <integer 0-10, where 10 is flawless and 5 is usable with visible problems>, '
-        '"problems": "<the specific problems you see, or an empty string>"}'
+        '"cons": [<each specific problem you see, one short sentence per item>], '
+        '"pros": [<each thing the rubric asks for that the result does well, one short sentence per item>]}'
     )
 
 
@@ -278,14 +448,18 @@ def check_text(case, text, key):
             checked["failures"].append(f"lettering '{phrase}' not readable")
     if case.get("textEdits"):
         expected = normalize(source_text_for(case, key))
+        missing = []
         for old, new in case["textEdits"]:
             expected = expected.replace(normalize(old), normalize(new))
             if normalize(new) not in seen:
-                checked["failures"].append(f"'{new}' missing")
+                missing.append(new)
             if normalize(old) in seen:
                 checked["failures"].append(f"'{old}' still there")
-        count, changes = word_differences(expected, text)
-        checked["wordErrors"], checked["wordChanges"] = count, changes
+        count, changes, within = word_differences(expected, text, missing)
+        for new, inside in zip(missing, within):
+            checked["failures"].append(f"'{new}' missing" + (f": {'; '.join(inside)}" if inside else ""))
+        checked["wordErrors"] = count
+        checked["wordChanges"] = changes + [c for inside in within for c in inside]
         if count > case.get("maxWordErrors", 0):
             checked["failures"].append(f"{count} words wrong elsewhere: {'; '.join(changes)}")
     return checked
@@ -296,7 +470,7 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
     case = cases[run["case"]]
     s = {
         "case": run["case"],
-        "category": case["category"],
+        "tool": case["tool"],
         "model": run["model"],
         "repeat": run.get("repeat"),
         "seconds": run.get("seconds"),
@@ -330,6 +504,17 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
         s["pieces"] = pieces
         if pieces != case["expectedPieces"]:
             s["failures"].append(f"{pieces} pieces, expected {case['expectedPieces']}")
+    if case.get("maxColoredPixelShare") is not None:
+        share = colored_pixel_share(result)
+        s["coloredPixelShare"] = share
+        if share > case["maxColoredPixelShare"]:
+            s["failures"].append(f"{share:.1%} of pixels colored, at most {case['maxColoredPixelShare']:.1%} allowed")
+    if result.suffix.lower() == ".gif":
+        frames = gif_frames(result)
+        s["frames"] = len(frames)
+        frame_sheet(frames, run_dir / "frames.png")
+        if case.get("minFrames") and len(frames) < case["minFrames"]:
+            s["failures"].append(f"{len(frames)} frames, at least {case['minFrames']} expected")
 
     if case.get("textEdits") or case.get("expectText"):
         # A result that fails is read again, up to TEXT_READS times, and the
@@ -366,7 +551,11 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
                 verdict = None
         if verdict is not None:
             s["judge"] = int(verdict.get("score", 0))
-            s["judgeProblems"] = verdict.get("problems", "")
+            cons = [c for c in verdict.get("cons") or [] if isinstance(c, str)]
+            pros = [p for p in verdict.get("pros") or [] if isinstance(p, str)]
+            if cons or pros:
+                s["judgeCons"], s["judgePros"] = cons, pros
+            s["judgeProblems"] = verdict.get("problems") or "; ".join(cons)
             s["judgeBy"] = verdict.get("by", JUDGE_MODEL if api_judge else "agent")
         elif api_judge:
             s["failures"].append("judge gave no score")
@@ -378,7 +567,7 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
         if rating.get("note"):
             s["judgeProblems"] = rating["note"]
 
-    if case["category"] == "improve-quality":
+    if case["tool"] == "improve_quality":
         if s.get("judge") is not None and s["judge"] < IMPROVE_QUALITY_MIN_JUDGE:
             s["failures"].append(f"judge {s['judge']} < {IMPROVE_QUALITY_MIN_JUDGE}")
         if s.get("ssim") is not None and s["ssim"] < s["ssimPlainEnlargement"]:
@@ -405,12 +594,14 @@ def source_text_for(case, key):
 # ---------------------------------------------------------------- report
 
 
-def summarize(scores):
+def summarize(scores, tools):
+    """Per tool: each model's totals and the recommended model, in the app's order of tools."""
+    order = [t["id"] for t in tools]
     table = {}
-    for s in scores:
-        table.setdefault(s["category"], {}).setdefault(s["model"], []).append(s)
+    for s in sorted(scores, key=lambda s: order.index(s["tool"]) if s["tool"] in order else len(order)):
+        table.setdefault(s["tool"], {}).setdefault(s["model"], []).append(s)
     summary = {}
-    for category, by_model in table.items():
+    for tool, by_model in table.items():
         rows = []
         for model, runs in by_model.items():
             judged = [r["judge"] for r in runs if r.get("judge") is not None]
@@ -439,22 +630,14 @@ def summarize(scores):
                 f"passed every hard check; judged {pick['meanJudge']} against the best {best}; "
                 f"the cheapest within {JUDGE_MARGIN} of the best at ${pick['meanCost']:.3f} a run"
             )
-        summary[category] = {"rows": rows, "recommendation": recommendation, "reason": reason}
+        summary[tool] = {"rows": rows, "recommendation": recommendation, "reason": reason}
     return summary
 
 
-CATEGORY_TITLES = {
-    "create": "Create an Image",
-    "edit": "Edit",
-    "improve-quality": "Improve Quality",
-    "localize": "Localization",
-}
-
-
-def write_reports(out_dir, scores, summary):
+def write_reports(out_dir, scores, summary, tools):
     md = ["# Model evals", ""]
-    for category, info in summary.items():
-        md += [f"## {CATEGORY_TITLES.get(category, category)}", ""]
+    for tool, info in summary.items():
+        md += [f"## {tool_heading(tool, tools)}", ""]
         md += [f"**Recommendation:** {info['recommendation'] or 'none'}. {info['reason']}.", ""]
         md += ["| Model | Runs passed | Mean judge | Lowest judge | Mean cost | Mean seconds |", "|---|---|---|---|---|---|"]
         for r in info["rows"]:
@@ -464,7 +647,7 @@ def write_reports(out_dir, scores, summary):
             )
         md += ["", "| Case | Model | Run | Passed | Judge | Cost | Seconds | Measurements | What went wrong |"]
         md += ["|---|---|---|---|---|---|---|---|---|"]
-        for s in [s for s in scores if s["category"] == category]:
+        for s in [s for s in scores if s["tool"] == tool]:
             measured = ", ".join(
                 f"{k} {s[k]}"
                 for k in ("size", "ssim", "ssimPlainEnlargement", "psnr", "outsideChange", "wordErrors", "pieces")
@@ -482,12 +665,12 @@ def write_reports(out_dir, scores, summary):
     (out_dir / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     cards = []
-    for category, info in summary.items():
-        cards.append(f"<h2>{html.escape(CATEGORY_TITLES.get(category, category))}</h2>")
+    for tool, info in summary.items():
+        cards.append(f"<h2>{html.escape(tool_heading(tool, tools))}</h2>")
         cards.append(
             f"<p><b>Recommendation: {html.escape(info['recommendation'] or 'none')}</b>. {html.escape(info['reason'])}.</p>"
         )
-        for s in [s for s in scores if s["category"] == category]:
+        for s in [s for s in scores if s["tool"] == tool]:
             image = f'<img src="{html.escape(s["image"])}">' if s.get("image") else ""
             notes = html.escape("; ".join(s["failures"] + ([s["judgeProblems"]] if s.get("judgeProblems") else [])))
             cards.append(
@@ -532,7 +715,8 @@ def main():
     )
     with ThreadPoolExecutor(max_workers=4) as pool:
         scores = list(pool.map(lambda d: score_run(d, cases, key, judgments, ratings, api_judge), run_dirs))
-    summary = summarize(scores)
+    tools = app_tools()
+    summary = summarize(scores, tools)
     (out_dir / "scores.json").write_text(json.dumps({"scores": scores, "summary": summary}, indent=2), encoding="utf-8")
     # What is still waiting for a judge, for the agents that judge on the
     # developer's Claude subscription (see the evaluate-image-models skill).
@@ -542,7 +726,7 @@ def main():
         if s.get("judgeRequest") and s.get("judge") is None
     }
     (out_dir / "judge-requests.json").write_text(json.dumps(pending, indent=2), encoding="utf-8")
-    write_reports(out_dir, scores, summary)
+    write_reports(out_dir, scores, summary, tools)
     print((out_dir / "report.md").read_text(encoding="utf-8"))
     if pending:
         print(f"\n{len(pending)} runs wait for a judge: see judge-requests.json, then score again.")

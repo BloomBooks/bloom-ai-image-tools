@@ -28,12 +28,14 @@ import {
   saveCasesFile,
   saveRating,
   writeFileAtomic,
+  CONTENT_TYPES,
 } from "./files.ts";
 import {
   activeRunIds,
   listRuns,
   readCaseHistory,
   readCostHistory,
+  readReportRuns,
   readReviewSummary,
   readProgress,
   readRunDetail,
@@ -42,21 +44,11 @@ import {
   startScoring,
   stopProcess,
 } from "./runs.ts";
+import { locateTexts } from "./textLocate.ts";
+import { saveToolDefault } from "./toolDefaults.ts";
 
 const PREFIX = "/__model-evals/";
 const PAGE_PATH = "/tests/model-evals/manager/index.html";
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".html": "text/html; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
-  ".log": "text/plain; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-  ".json": "application/json",
-};
 
 /**
  * A path under tests/model-evals that is not the Model Evals Manager's own
@@ -217,21 +209,44 @@ export const modelEvalsManagerPlugin = (): Plugin => {
       const all = readCasesFile(repoCasesFile()).cases;
       const unknown = cases.filter((id) => !all.some((c) => c.id === id));
       if (unknown.length)
-        throw new HttpError(
-          400,
-          `The repo's cases.json has no case ${unknown.join(", ")}. Save first.`,
-        );
+        throw new HttpError(400, `The repo's cases.json has no case ${unknown.join(", ")}.`);
       const runId = startRun({
         repoRoot,
         cases,
         models: stringList(body.models, "models"),
         repeats: Number(body.repeats),
         concurrency: Number(body.concurrency ?? 1),
+        // The page counts the runs of each How Much to Do option (runsOfCase).
+        expected: typeof body.expected === "number" ? body.expected : undefined,
         caseSnapshot: all.filter((c: EvalCase) => cases.includes(c.id)),
       });
       return sendJson(res, 200, { runId });
     }
     if (route === "run" && method === "GET") return sendJson(res, 200, readRunDetail(q("run")));
+    if (route === "report/runs" && method === "GET")
+      return sendJson(res, 200, { runs: readReportRuns() });
+    if (route === "run/text-locations" && method === "POST") {
+      const runDir = resolveRunDir(q("run"));
+      const body = (await readBody(req)) as { folder?: unknown; texts?: unknown };
+      if (
+        typeof body.folder !== "string" ||
+        !fs.existsSync(path.join(runDir, body.folder, "run.json"))
+      )
+        throw new HttpError(400, "folder must name a run subfolder.");
+      const texts = stringList(body.texts, "texts");
+      return sendJson(res, 200, {
+        locations: await locateTexts(path.join(runDir, body.folder), texts),
+      });
+    }
+    if (route === "tool/default" && method === "PUT") {
+      const body = (await readBody(req)) as Record<string, unknown>;
+      if (typeof body.tool !== "string" || typeof body.model !== "string")
+        throw new HttpError(400, "Missing tool or model.");
+      const recommended = stringList(body.recommended ?? [], "recommended");
+      return sendJson(res, 200, {
+        recommendedModelIds: saveToolDefault(repoRoot, body.tool, body.model, recommended),
+      });
+    }
     if (route === "review/summary" && method === "GET")
       return sendJson(res, 200, { cases: readReviewSummary() });
     if (route === "case/history" && method === "GET")

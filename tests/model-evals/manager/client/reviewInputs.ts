@@ -114,7 +114,12 @@ interface CheckSpec {
   label: string;
   /** Whether one of the scorer's failure messages is this check failing. */
   failedBy: (failure: string) => boolean;
+  /** Checked on the text the scorer read from the picture, so not checked when it read none. */
+  readsText?: boolean;
 }
+
+/** The scorer's failure when it could not read the result's text (check_text). */
+const TEXT_NOT_READ = "could not read the result's text";
 
 export const PICTURE_CHECK: CheckSpec = {
   label: "A picture came back",
@@ -147,16 +152,19 @@ const checkSpecs = (c: EvalCase): CheckSpec[] => {
     specs.push({
       label: `The lettering "${phrase}" is readable`,
       failedBy: (f) => f === `lettering '${phrase}' not readable`,
+      readsText: true,
     });
   for (const [oldText, newText] of c.textEdits ?? [])
     specs.push({
       label: `The text has "${newText}" and no longer "${oldText}"`,
       failedBy: (f) => f.startsWith(`'${newText}' missing`) || f === `'${oldText}' still there`,
+      readsText: true,
     });
   if (c.textEdits?.length)
     specs.push({
       label: `At most ${c.maxWordErrors ?? 0} other word(s) changed`,
       failedBy: (f) => / words wrong elsewhere: /.test(f),
+      readsText: true,
     });
   if (c.tool === IMPROVE_QUALITY_TOOL_ID && c.judge)
     specs.push({ label: JUDGE_CHECK, failedBy: (f) => /^judge \d+ < \d+$/.test(f) });
@@ -195,7 +203,11 @@ export const objectiveChecks = (c: EvalCase | undefined, s: Score | undefined): 
     else
       lines.push({
         label: spec.label,
-        passed: spec.label === JUDGE_CHECK && s.judge === undefined ? null : true,
+        passed:
+          (spec.label === JUDGE_CHECK && s.judge === undefined) ||
+          (spec.readsText && failures.includes(TEXT_NOT_READ))
+            ? null
+            : true,
       });
   }
   for (const f of failures) if (!specs.some((spec) => spec.failedBy(f))) lines.push(failed(f));

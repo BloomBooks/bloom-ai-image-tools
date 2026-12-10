@@ -57,7 +57,7 @@ import { parseLocations } from "../server/textLocate";
 import type { CaseReviewSummary, RunJson, Score } from "../client/api";
 import { caseListed, firstCaseToOpen } from "../client/CasesTab";
 import { isModelEvalsDataPath } from "../server/plugin";
-import { readCaseHistory, readJobs, readReviewSummary } from "../server/runs";
+import { readCaseHistory, readJobs, readReviewSummary, scorerOwnResult } from "../server/runs";
 import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
@@ -77,7 +77,7 @@ import {
   VARIES,
   type RunSetting,
 } from "../client/resultSections";
-import { createAutosaver, type AutosaveState } from "../client/autosave";
+import { closingCouldLoseEdits, createAutosaver, type AutosaveState } from "../client/autosave";
 
 const repoCasesFile = path.resolve(__dirname, "..", "..", "cases.json");
 
@@ -1116,13 +1116,12 @@ describe("a result's notes", () => {
   it("marks each check passed or failed by the scorer's messages", () => {
     const s = {
       folder: "f",
-      failures: ["'new line' missing: 'line' -> 'lime'", "could not read the result's text"],
+      failures: ["'new line' missing: 'line' -> 'lime'"],
     } as Score;
     expect(objectiveChecks(textCase, s)).toEqual([
       { label: "A picture came back", passed: true },
       { label: 'The new text "new line" came out wrong', passed: false, detail: "line → lime" },
       { label: "At most 0 other word(s) changed", passed: true },
-      { label: "The text reader could not read the picture", passed: false },
     ]);
   });
 
@@ -1510,5 +1509,70 @@ describe("saving the cases as they are edited", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(saves).toEqual([]);
     expect(states.at(-1)).toBe("saved");
+  });
+});
+
+describe("closing the manager with edits not yet on disk", () => {
+  it("asks first while an edit waits, saves, or could not be saved", () => {
+    const kinds: AutosaveState[] = [
+      { kind: "saved" },
+      { kind: "waiting" },
+      { kind: "saving" },
+      { kind: "blocked" },
+      { kind: "failed", error: new Error("refused") },
+    ];
+    expect(kinds.map(closingCouldLoseEdits)).toEqual([false, true, true, true, true]);
+  });
+});
+
+describe("the scorer's own result for the Models by tool report", () => {
+  it("reads the score and verdict the scorer recorded before the developer's rating", () => {
+    expect(
+      scorerOwnResult({
+        passed: false,
+        judge: 3,
+        judgeBy: "human",
+        verdictBy: "human",
+        scorerPassed: true,
+        scorerJudge: 9,
+      }),
+    ).toEqual({ scorerPassed: true, judge: 9 });
+    expect(
+      scorerOwnResult({ passed: true, judge: 3, judgeBy: "human", scorerJudge: null }),
+    ).toEqual({
+      scorerPassed: true,
+      judge: null,
+    });
+  });
+
+  it("in scores from before that, leaves out a rating and a verdict that were the developer's", () => {
+    expect(
+      scorerOwnResult({ passed: false, judge: 3, judgeBy: "human", verdictBy: "human" }),
+    ).toEqual({ scorerPassed: null, judge: null });
+    expect(scorerOwnResult({ passed: true, judge: 8, judgeBy: "agent" })).toEqual({
+      scorerPassed: true,
+      judge: 8,
+    });
+    expect(scorerOwnResult(undefined)).toEqual({ scorerPassed: null, judge: null });
+  });
+});
+
+describe("text checks when the scorer read no text", () => {
+  it("shows the lettering and text checks as not checked", () => {
+    const c = {
+      id: "t",
+      tool: "change_text",
+      params: {},
+      expectText: ["Quaker"],
+      textEdits: [["old line", "new line"]],
+    } as unknown as EvalCase;
+    const s = { folder: "f", failures: ["could not read the result's text"] } as Score;
+    expect(objectiveChecks(c, s)).toEqual([
+      { label: "A picture came back", passed: true },
+      { label: 'The lettering "Quaker" is readable', passed: null },
+      { label: 'The text has "new line" and no longer "old line"', passed: null },
+      { label: "At most 0 other word(s) changed", passed: null },
+      { label: "The text reader could not read the picture", passed: false },
+    ]);
   });
 });

@@ -12,7 +12,12 @@ import { RunsTab } from "./client/RunsTab";
 import { ModelsByToolTab } from "./client/ModelsByToolTab";
 import { validateCases, type EvalCase } from "./shared/caseModel";
 import { TOOLS } from "../../../components/tools/tools-registry";
-import { createAutosaver, type Autosaver, type AutosaveState } from "./client/autosave";
+import {
+  closingCouldLoseEdits,
+  createAutosaver,
+  type Autosaver,
+  type AutosaveState,
+} from "./client/autosave";
 
 // The app's dark theme leaves icon buttons dark grey, which this page's dark
 // background swallows.
@@ -80,12 +85,12 @@ const App = () => {
   }, []);
   const flushSaves = useCallback(() => saver.current?.flush() ?? Promise.resolve(true), []);
 
-  // Closing the page sends a waiting edit at once, and asks first when an edit
-  // could not be saved.
+  // Closing the page sends a waiting edit at once, and asks first whenever an
+  // edit is not yet on disk: staying lets the save finish.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (saveState.kind === "waiting") void flushSaves();
-      if (saveState.kind === "blocked" || saveState.kind === "failed") event.preventDefault();
+      if (closingCouldLoseEdits(saveState)) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);

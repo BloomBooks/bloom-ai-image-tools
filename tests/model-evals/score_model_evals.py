@@ -560,19 +560,31 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
         elif api_judge:
             s["failures"].append("judge gave no score")
 
-    rating = ratings.get(run_dir.name) or {}
+    if case["tool"] == "improve_quality":
+        if s.get("ssim") is not None and s["ssim"] < s["ssimPlainEnlargement"]:
+            s["failures"].append(f"SSIM {s['ssim']} below plain enlargement {s['ssimPlainEnlargement']}")
+    s["scoringCostUsd"] = round(s["scoringCostUsd"], 5)
+    return apply_rating(s, case, ratings.get(run_dir.name) or {})
+
+
+def apply_rating(s, case, rating):
+    """The score's judge threshold and verdict, with the developer's rating and verdict over
+    the scorer's. scorerJudge and scorerPassed keep the scorer's own, before the rating: the
+    Model Evals Manager applies ratings.json itself, so a rating cleared later stops counting."""
+
+    def judge_failures(judge):
+        if case["tool"] == "improve_quality" and judge is not None and judge < IMPROVE_QUALITY_MIN_JUDGE:
+            return [f"judge {judge} < {IMPROVE_QUALITY_MIN_JUDGE}"]
+        return []
+
+    s["scorerJudge"] = s.get("judge")
+    s["scorerPassed"] = not (s["failures"] + judge_failures(s.get("judge")))
     if rating.get("rating") is not None:
         s["judge"] = int(rating["rating"])
         s["judgeBy"] = "human"
         if rating.get("note"):
             s["judgeProblems"] = rating["note"]
-
-    if case["tool"] == "improve_quality":
-        if s.get("judge") is not None and s["judge"] < IMPROVE_QUALITY_MIN_JUDGE:
-            s["failures"].append(f"judge {s['judge']} < {IMPROVE_QUALITY_MIN_JUDGE}")
-        if s.get("ssim") is not None and s["ssim"] < s["ssimPlainEnlargement"]:
-            s["failures"].append(f"SSIM {s['ssim']} below plain enlargement {s['ssimPlainEnlargement']}")
-    s["scoringCostUsd"] = round(s["scoringCostUsd"], 5)
+    s["failures"] += judge_failures(s.get("judge"))
     s["passed"] = not s["failures"]
     if rating.get("verdict") in ("pass", "fail"):
         s["passed"] = rating["verdict"] == "pass"

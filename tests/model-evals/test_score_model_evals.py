@@ -11,6 +11,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from score_model_evals import (  # noqa: E402
+    apply_rating,
     HERE,
     app_tools,
     colored_pixel_share,
@@ -187,6 +188,25 @@ class Summary(unittest.TestCase):
     def test_a_tool_the_app_does_not_have_comes_last(self):
         summary = summarize([score("gone", "a", 9, 0.1), score("make", "a", 9, 0.1)], read_tools(REGISTRY_SAMPLE))
         self.assertEqual(list(summary), ["make", "gone"])
+
+
+
+class ApplyRatingTest(unittest.TestCase):
+    IQ = {"tool": "improve_quality"}
+
+    def test_the_scorer_keeps_its_own_judge_and_verdict_beside_the_developers(self):
+        s = apply_rating({"judge": 9, "failures": []}, self.IQ, {"rating": 3, "verdict": "fail"})
+        self.assertEqual((s["scorerJudge"], s["scorerPassed"]), (9, True))
+        self.assertEqual((s["judge"], s["judgeBy"], s["passed"], s["verdictBy"]), (3, "human", False, "human"))
+        self.assertEqual(s["failures"], ["judge 3 < 8"])
+
+    def test_the_scorers_own_verdict_counts_its_judge_threshold_and_other_failures(self):
+        low = apply_rating({"judge": 5, "failures": []}, self.IQ, {})
+        self.assertEqual((low["scorerPassed"], low["passed"]), (False, False))
+        ssim = apply_rating({"judge": 9, "failures": ["SSIM 0.7 below plain enlargement 0.8"]}, self.IQ, {"rating": 10})
+        self.assertFalse(ssim["scorerPassed"])
+        unjudged = apply_rating({"failures": []}, {"tool": "change_text"}, {})
+        self.assertEqual((unjudged["scorerJudge"], unjudged["scorerPassed"]), (None, True))
 
 
 if __name__ == "__main__":

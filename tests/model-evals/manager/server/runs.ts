@@ -195,6 +195,41 @@ export const readReviewSummary = (): CaseReviewSummary[] => {
   return [...byCase.values()];
 };
 
+/**
+ * The scorer's own verdict and judge score for a run, without the developer's
+ * rating or verdict: those come from ratings.json as it is now, so one cleared
+ * after the last scoring no longer counts. scores.json from before the scorer
+ * recorded them apart has the rating merged in: then a rated score is not the
+ * judge's, and a verdict the developer set is not the scorer's.
+ */
+export const scorerOwnResult = (
+  score:
+    | {
+        passed?: boolean;
+        judge?: number;
+        judgeBy?: string;
+        verdictBy?: string;
+        scorerPassed?: boolean;
+        scorerJudge?: number | null;
+      }
+    | undefined,
+): { scorerPassed: boolean | null; judge: number | null } => ({
+  scorerPassed:
+    typeof score?.scorerPassed === "boolean"
+      ? score.scorerPassed
+      : typeof score?.passed === "boolean" && score.verdictBy !== "human"
+        ? score.passed
+        : null,
+  judge:
+    score && "scorerJudge" in score
+      ? typeof score.scorerJudge === "number"
+        ? score.scorerJudge
+        : null
+      : typeof score?.judge === "number" && score.judgeBy !== "human"
+        ? score.judge
+        : null,
+});
+
 /** Every run in every run folder, with its scores and ratings, for the Models by tool report. */
 export const readReportRuns = (): ReportRun[] =>
   listRuns().flatMap((summary) => {
@@ -202,7 +237,7 @@ export const readReportRuns = (): ReportRun[] =>
     const scores =
       (
         detail.scores as {
-          scores?: { folder: string; passed?: boolean; judge?: number; judgeBy?: string }[];
+          scores?: ({ folder: string } & Parameters<typeof scorerOwnResult>[0])[];
         } | null
       )?.scores ?? [];
     const ratings = detail.ratings as Record<
@@ -233,10 +268,7 @@ export const readReportRuns = (): ReportRun[] =>
           costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
           seconds: typeof r.seconds === "number" ? r.seconds : null,
           error: r.error ?? (r.results?.length ? null : "no picture came back"),
-          scorerPassed: typeof score?.passed === "boolean" ? score.passed : null,
-          // A scoring after the developer rated puts their rating in `judge`;
-          // that one is counted as theirs, from ratings.json.
-          judge: typeof score?.judge === "number" && score.judgeBy !== "human" ? score.judge : null,
+          ...scorerOwnResult(score),
           rating: typeof rating?.rating === "number" ? rating.rating : null,
           verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
         },

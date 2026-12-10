@@ -39,4 +39,25 @@ test.describe("improve quality tool", () => {
       page.getByRole("tooltip").filter({ hasText: "changes nothing else" }),
     ).toBeVisible();
   });
+  test("shows an option's tooltip when the arrow keys move to it", async ({ page }) => {
+    test.setTimeout(30_000);
+    await page.getByRole("button", { name: /Enhance/i }).click();
+    await page.getByText("Improve Quality", { exact: true }).click();
+
+    const amount = card(page)
+      .locator('div:has(> input[data-testid="input-changeAmount"])')
+      .getByRole("combobox");
+    await amount.click();
+    // The menu opens with focus on the chosen option, Sharpen and clean up;
+    // one step down is Recreate.
+    await expect(page.getByRole("option", { name: "Sharpen and clean up" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Recreate", exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("tooltip").filter({ hasText: "Makes the picture again" }),
+    ).toBeVisible();
+    // The closed field shows only the chosen option's label.
+    await page.keyboard.press("Enter");
+    await expect(amount).toHaveText("Recreate");
+  });
 });

@@ -42,8 +42,8 @@ import {
   getModelInfoById,
   isModelImageQuality,
   isModelReasoningLevel,
-  MODEL_CATALOG,
   resolveToolModelId,
+  normalizeModelByTool,
 } from "../lib/modelsCatalog";
 import { OpenRouterWelcomeDialog } from "./OpenRouterWelcomeDialog";
 import { PlaygroundNoticeDialog } from "./PlaygroundNoticeDialog";
@@ -211,26 +211,6 @@ const PERSISTENCE_POINTER_QUIET_MS = 1000;
 const LOW_CREDITS_THRESHOLD_USD = 3;
 
 const getNowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-
-const normalizeModelByTool = (value: unknown): Record<string, string> => {
-  if (!value || typeof value !== "object") {
-    return {};
-  }
-
-  const normalized: Record<string, string> = {};
-  Object.entries(value as Record<string, unknown>).forEach(([toolId, modelId]) => {
-    const cleanToolId = toolId.trim();
-    if (
-      cleanToolId &&
-      typeof modelId === "string" &&
-      MODEL_CATALOG.some((model) => model.id === modelId)
-    ) {
-      normalized[cleanToolId] = modelId;
-    }
-  });
-
-  return normalized;
-};
 
 const normalizeReasoningByTool = (value: unknown): Record<string, ModelReasoningLevel> => {
   if (!value || typeof value !== "object") {

@@ -18,6 +18,7 @@ import {
   resolveToolQuality,
   resolveToolReasoningLevel,
   snapPixelsForModel,
+  normalizeModelByTool,
 } from "../modelsCatalog";
 import type { ModelInfo, ToolDefinition } from "../../types";
 import { LOCAL_DUMMY_MODEL_ID } from "../localModels";
@@ -32,6 +33,25 @@ const getTool = (id: string): ToolDefinition => {
   if (!tool) throw new Error(`missing tool ${id}`);
   return tool;
 };
+
+describe("reading saved model choices back", () => {
+  it("moves a saved choice of a replaced model to the model that replaced it", () => {
+    expect(
+      normalizeModelByTool({
+        generate_image: "google/gemini-nano-banana-2.1",
+        custom: "google/gemini-3-pro-image",
+        improve_quality: SUNBURST,
+      }),
+    ).toEqual({ generate_image: NANO_BANANA_3, custom: NANO_BANANA_3, improve_quality: SUNBURST });
+  });
+
+  it("drops a choice of a model the catalog no longer has, and malformed entries", () => {
+    expect(
+      normalizeModelByTool({ generate_image: "vendor/gone", "": SUNBURST, custom: 3 }),
+    ).toEqual({});
+    expect(normalizeModelByTool(null)).toEqual({});
+  });
+});
 
 describe("per-tool model resolution", () => {
   it("defaults a tool with no modelIds to the full catalog with the catalog default recommended", () => {

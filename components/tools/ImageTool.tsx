@@ -72,6 +72,7 @@ import {
 } from "../../lib/slotTarget";
 import { buildUpscaleOptions, planScaleUp, type UpscaleHostTarget } from "../../lib/upscale";
 import { ToolModelPicker } from "./ToolModelPicker";
+import { DescribedMenuItem } from "./DescribedMenuItem";
 import { getHighContrastScrollbarStyles, theme } from "../../themes";
 import { kWarningColor } from "../materialUITheme";
 import { useL10n } from "../../lib/localization";
@@ -1044,21 +1045,13 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
             {param.options?.map((option) => {
               const label = toolOptionLabel(l10n, tool, param, option);
               const description = toolOptionDescription(l10n, tool, param, option);
-              // The Tooltip goes inside the MenuItem: Select reads each child's
-              // `value`, so a wrapper around the MenuItem would break choosing.
-              return (
+              return description ? (
+                <DescribedMenuItem key={option} value={option} description={description}>
+                  {label}
+                </DescribedMenuItem>
+              ) : (
                 <MenuItem key={option} value={option}>
-                  {description ? (
-                    // describeChild: the tooltip describes the option, so the
-                    // option's accessible name stays its label.
-                    <Tooltip title={description} placement="right" enterDelay={400} describeChild>
-                      <Box component="span" sx={{ flex: 1 }}>
-                        {label}
-                      </Box>
-                    </Tooltip>
-                  ) : (
-                    label
-                  )}
+                  {label}
                 </MenuItem>
               );
             })}

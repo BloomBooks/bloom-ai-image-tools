@@ -95,6 +95,25 @@ export const parseRunFolderName = (
 export const IMPROVE_QUALITY_OPTION_PARAM = "changeAmount";
 
 /**
+ * Of `options`, the first of each set that `promptOf` gives the same prompt, in
+ * the menu's order. A case whose picture the pixel check calls a line drawing
+ * runs only these, because Sharpen and clean up and Recreate send a line
+ * drawing the same line-drawing prompt.
+ */
+export const optionsWithDistinctPrompts = (
+  options: readonly string[],
+  promptOf: (option: string) => string,
+): string[] => {
+  const seen = new Set<string>();
+  return options.filter((option) => {
+    const prompt = promptOf(option);
+    if (seen.has(prompt)) return false;
+    seen.add(prompt);
+    return true;
+  });
+};
+
+/**
  * The runs one case makes on one model, for one repeat: the params of each and
  * the How Much to Do option it runs, if any. An Improve Quality case whose
  * params do not set How Much to Do runs once with each of `options` (the

@@ -34,6 +34,7 @@ import {
 import {
   cheapestNearBest,
   JUDGE_MARGIN,
+  optionsWithDistinctPrompts,
   estimateCost,
   mergeRating,
   parseRating,
@@ -1351,12 +1352,15 @@ describe("running each How Much to Do option", () => {
     ]);
   });
 
-  it("runs a case whose picture the check calls a line drawing once, with no option", () => {
+  it("runs a line drawing once per option whose prompt for a line drawing differs", () => {
     const iq = { tool: "improve_quality", params: {} };
-    expect(runsOfCase(iq, optionsToRun("drawing", new Set(["drawing"])))).toEqual([
-      { params: {}, option: null },
-    ]);
+    expect(
+      runsOfCase(iq, optionsToRun("drawing", new Set(["drawing"]))).map((r) => r.option),
+    ).toEqual(["Just sharpen", "Sharpen and clean up"]);
     expect(runsOfCase(iq, optionsToRun("photo", new Set(["drawing"]))).length).toBe(options.length);
+    expect(
+      optionsWithDistinctPrompts(["a", "b", "c", "d"], (o) => (o === "a" ? "x" : "y")),
+    ).toEqual(["a", "b"]);
   });
 });
 

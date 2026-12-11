@@ -1,10 +1,12 @@
 // Which Improve Quality cases have a picture that the app's pixel check calls
-// a line drawing. The app sends such a picture the line-drawing prompt whatever
-// the How Much to Do option says, so the runner (model-evals.spec.ts) runs
-// those cases once, with no option, and the page counts their runs the same way.
+// a line drawing. On a line drawing, some How Much to Do options send the same
+// prompt, so the runner (model-evals.spec.ts) runs such a case once per distinct
+// prompt, and the page counts its runs the same way.
 import { useEffect, useState } from "react";
-import { detectImageKind } from "../../../../lib/imageKind";
+import { TOOLS } from "../../../../components/tools/tools-registry";
+import { detectImageKind, RESOLVED_IMAGE_KIND_PARAM } from "../../../../lib/imageKind";
 import { IMPROVE_QUALITY_TOOL_ID, type EvalCase } from "../shared/caseModel";
+import { IMPROVE_QUALITY_OPTION_PARAM, optionsWithDistinctPrompts } from "../shared/runModel";
 import { fixtureUrl } from "./api";
 import { improveQualityOptions } from "./resultSections";
 
@@ -43,6 +45,19 @@ export const useLineDrawings = (cases: readonly EvalCase[]): ReadonlySet<string>
   return ids;
 };
 
-/** The How Much to Do options a case runs with: none for a line drawing. */
+/** The How Much to Do options whose prompts for a line drawing differ, in the menu's order. */
+export const lineDrawingOptions = () => {
+  const tool = TOOLS.find((t) => t.id === IMPROVE_QUALITY_TOOL_ID);
+  return optionsWithDistinctPrompts(
+    improveQualityOptions(),
+    (option) =>
+      tool?.promptTemplate?.({
+        [RESOLVED_IMAGE_KIND_PARAM]: "line-art",
+        [IMPROVE_QUALITY_OPTION_PARAM]: option,
+      }) ?? option,
+  );
+};
+
+/** The How Much to Do options a case runs with. */
 export const optionsToRun = (caseId: string, lineDrawings: ReadonlySet<string>) =>
-  lineDrawings.has(caseId) ? [] : improveQualityOptions();
+  lineDrawings.has(caseId) ? lineDrawingOptions() : improveQualityOptions();

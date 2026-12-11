@@ -69,8 +69,11 @@ const NO_UNREQUESTED_TEXT_INSTRUCTION =
   "Do not add any text, lettering, captions, labels, signs, speech bubbles, or watermarks unless this request explicitly asks for text.";
 
 /**
- * How much Improve Quality may change a picture that is not a line drawing.
- * Each option's value picks its prompt paragraph below.
+ * How much Improve Quality may change a picture. Each option's value picks its
+ * prompt paragraph below. On a picture that the pixel check calls a line
+ * drawing, Sharpen and clean up and Recreate send the line-drawing prompt
+ * instead; Just sharpen always sends its own, so it never cleans up a picture
+ * that the check took for a line drawing.
  */
 const IMPROVE_QUALITY_CHANGE_PARAM = "changeAmount";
 const IMPROVE_QUALITY_SHARPEN = "Just sharpen";
@@ -426,9 +429,10 @@ export const ALL_TOOLS: ToolDefinition[] = (
       hiddenSizeDefault: "2k",
     },
     {
-      // One tool whose prompt follows the kind of picture it is given: a
-      // line-drawing cleanup, or for any other picture the paragraph that the
-      // How Much to Do choice names (Just sharpen, Sharpen and clean up, Recreate).
+      // One tool whose prompt follows the How Much to Do choice and the kind of
+      // picture it is given: Just sharpen's paragraph on any picture; otherwise a
+      // line-drawing cleanup for a line drawing, or for any other picture the
+      // paragraph the choice names (Sharpen and clean up, Recreate).
       // The run path checks each image's pixels for a line drawing
       // (lib/imageKind.ts); the user is not asked.
       id: "improve_quality",
@@ -441,8 +445,8 @@ export const ALL_TOOLS: ToolDefinition[] = (
       icon: HdOutlinedIcon,
       parameters: [
         {
-          // Has no effect on a line drawing, whose prompt is fixed. It stays
-          // visible then, since parameters have no way to show conditionally.
+          // On a line drawing, Sharpen and clean up and Recreate send the same
+          // line-drawing prompt (IMPROVE_QUALITY_CHANGE_PROMPTS).
           name: IMPROVE_QUALITY_CHANGE_PARAM,
           label: "How Much to Do",
           type: "select",
@@ -473,20 +477,20 @@ export const ALL_TOOLS: ToolDefinition[] = (
         },
       ],
       // Recreate remakes every stroke, which the "must stay exactly as it is"
-      // sentence would forbid. A line drawing ignores the setting.
+      // sentence would forbid. A line drawing gets the line-drawing prompt instead.
       omitPreserveInEdit: (params: Record<string, string>) =>
         improveQualityKind(params) === "other" &&
         improveQualityChange(params) === IMPROVE_QUALITY_REDRAW,
       promptTemplate: (params: Record<string, string>) => {
         // Filled by the run path from its check of the picture's pixels.
-        const kind = improveQualityKind(params);
+        const change = improveQualityChange(params);
         const parts = [
-          kind === "line-art"
+          improveQualityKind(params) === "line-art" && change !== IMPROVE_QUALITY_SHARPEN
             ? // Measured against a clean drawing degraded into an old scan: this
               // keeps every line in place and clears paper and specks, where
               // "finish this drawing" wording redraws the strokes.
               "Restore this drawing to the condition it was in when the artist made it. This is an old printed or scanned copy: the paper has yellowed and picked up dust, stains, and specks, and the ink has faded, thinned, and broken up. None of that is part of the artwork. Bring every line back to the solid black ink it was originally drawn in, on clean white paper, and remove every speck, stain, and mark that the artist did not draw. Keep every deliberate stroke exactly as the artist made it: the same lines in the same places, with the same weight and character, the same composition, the same perspective, and the same framing. It stays a line drawing in the original's colors: a drawing in one color stays in that one color, with no hue introduced, no shapes filled, and no shading into solid volumes. Do not redraw, tidy, simplify, or add anything, and do not smooth away hatching or texture that the artist drew."
-            : IMPROVE_QUALITY_CHANGE_PROMPTS[improveQualityChange(params)],
+            : IMPROVE_QUALITY_CHANGE_PROMPTS[change],
         ];
         // Both filled by the run path, which is the only place that knows the
         // resolved pixel target (the selector stores a tier token). A

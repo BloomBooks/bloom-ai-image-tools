@@ -37,8 +37,10 @@ import {
 //
 // An Improve Quality case whose params do not set How Much to Do (changeAmount)
 // runs once with each of its options, in the menu's order (runsOfCase in
-// manager/shared/runModel.ts). Every option runs even on a line drawing, whose
-// prompt is the same whatever the option.
+// manager/shared/runModel.ts), unless the app's pixel check (lib/imageKind.ts),
+// run in the page before anything is queued, calls its picture a line drawing:
+// the app sends a line drawing the line-drawing prompt whatever the option, so
+// such a case runs once, with no option.
 //
 // One page runs every (case, option, model, repeat), with MODEL_EVAL_CONCURRENCY
 // of them (default 2) in flight at once. Before it starts any it prints
@@ -212,6 +214,23 @@ const readImproveQualityOptions = (page: Page): Promise<string[]> =>
     { toolId: IMPROVE_QUALITY_TOOL_ID, param: IMPROVE_QUALITY_OPTION_PARAM },
   );
 
+// The Improve Quality cases whose picture the app's pixel check calls a line
+// drawing. The page imports the check from the dev server, the same module the
+// app runs.
+const findLineDrawings = async (page: Page): Promise<Set<string>> => {
+  const found = new Set<string>();
+  for (const evalCase of cases) {
+    if (evalCase.tool !== IMPROVE_QUALITY_TOOL_ID || !evalCase.image) continue;
+    const kind = await page.evaluate(
+      async ([moduleUrl, dataUrl]) =>
+        (await import(/* @vite-ignore */ moduleUrl)).detectImageKind(dataUrl),
+      ["/lib/imageKind.ts", fixtureDataUrl(evalCase.image)],
+    );
+    if (kind === "line-art") found.add(evalCase.id);
+  }
+  return found;
+};
+
 const labelOf = (job: Job) => jobLabel(job.evalCase.id, job.modelId, job.rep, job.option);
 
 const runJob = async (
@@ -357,9 +376,11 @@ test.describe("model evals", () => {
     const improveQualityOptions = await readImproveQualityOptions(page);
     if (!improveQualityOptions.length)
       throw new Error("The app's Improve Quality tool has no How Much to Do options");
+    const lineDrawings = await findLineDrawings(page);
     const jobs: Job[] = [];
     for (const evalCase of cases) {
-      for (const { params, option } of runsOfCase(evalCase, improveQualityOptions)) {
+      const options = lineDrawings.has(evalCase.id) ? [] : improveQualityOptions;
+      for (const { params, option } of runsOfCase(evalCase, options)) {
         for (const modelId of models) {
           for (let rep = 1; rep <= repeat; rep += 1)
             jobs.push({ evalCase, modelId, rep, params, option });

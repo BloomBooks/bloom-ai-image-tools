@@ -104,10 +104,17 @@ export interface RunJson {
   }[];
 }
 
+/**
+ * One failed check in scores.json: the scorer's check name, its message and
+ * any text the check looked for (failure() in score_model_evals.py), or in a
+ * score from before the scorer named its checks, the message alone.
+ */
+export type ScorerFailure = string | { check: string; message: string; text?: string };
+
 export interface Score {
   folder: string;
   passed?: boolean;
-  failures?: string[];
+  failures?: ScorerFailure[];
   judge?: number;
   judgeProblems?: string;
   [key: string]: unknown;

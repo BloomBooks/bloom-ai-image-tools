@@ -33,6 +33,7 @@ import {
 } from "../client/reviewInputs";
 import {
   cheapestNearBest,
+  JUDGE_MARGIN,
   estimateCost,
   mergeRating,
   parseRating,
@@ -66,6 +67,7 @@ import {
   scorerOwnResult,
 } from "../server/runs";
 import { runModelName, typedTexts } from "../client/reviewParts";
+import { optionsToRun } from "../client/lineDrawings";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
 import {
@@ -661,6 +663,14 @@ describe("the Models by tool report", () => {
     expect(cheap.meanCostUsd).toBeCloseTo(0.02);
   });
 
+  it("picks within the same margin as the scorer's report", () => {
+    const scorer = fs.readFileSync(
+      path.join(__dirname, "..", "..", "score_model_evals.py"),
+      "utf8",
+    );
+    expect(Number(/^JUDGE_MARGIN = (.+)$/m.exec(scorer)?.[1])).toBe(JUDGE_MARGIN);
+  });
+
   it("favors the cheapest model within a point of the best that passed everything", () => {
     const models = summarizeByTool([
       run({ model: "a/cheap", judge: 7, costUsd: 0.02 }),
@@ -1167,6 +1177,34 @@ describe("a result's notes", () => {
     ]);
   });
 
+  it("matches a failure that names its check by the name and text, not the message", () => {
+    const s = {
+      folder: "f",
+      failures: [
+        { check: "newText", message: "worded differently", text: "new line" },
+        { check: "textRead", message: "the reader gave up" },
+      ],
+    } as Score;
+    expect(objectiveChecks(textCase, s)).toEqual([
+      { label: "A picture came back", passed: true },
+      { label: "worded differently", passed: false },
+      { label: "At most 0 other word(s) changed", passed: null },
+      { label: "the reader gave up", passed: false },
+    ]);
+    expect(
+      textProblems({
+        folder: "f",
+        failures: [
+          { check: "newText", message: "x", text: "new line" },
+          { check: "oldText", message: "y", text: "old line" },
+        ],
+      } as Score),
+    ).toEqual([
+      { find: "new line", expected: "new line" },
+      { find: "old line", expected: null },
+    ]);
+  });
+
   it("checks nothing else when no picture came back", () => {
     const s = { folder: "f", failures: ["no result: timed out"] } as Score;
     expect(objectiveChecks(textCase, s)).toEqual([
@@ -1311,6 +1349,14 @@ describe("running each How Much to Do option", () => {
     expect(runsOfCase({ tool: "custom", params: { prompt: "x" } }, options)).toEqual([
       { params: { prompt: "x" }, option: null },
     ]);
+  });
+
+  it("runs a case whose picture the check calls a line drawing once, with no option", () => {
+    const iq = { tool: "improve_quality", params: {} };
+    expect(runsOfCase(iq, optionsToRun("drawing", new Set(["drawing"])))).toEqual([
+      { params: {}, option: null },
+    ]);
+    expect(runsOfCase(iq, optionsToRun("photo", new Set(["drawing"]))).length).toBe(options.length);
   });
 });
 
@@ -1581,6 +1627,13 @@ describe("the scorer's own result for the Models by tool report", () => {
     // A rating above it passes a run the judge had failed.
     expect(scorerOwnResult({ ...recorded, scorerJudge: 5 }, 9).scorerPassed).toBe(true);
     expect(scorerOwnResult({ ...recorded, checksPassed: false }, 10).scorerPassed).toBe(false);
+  });
+
+  it("reads the judge's score from a score that holds only the scorer's findings", () => {
+    const own = { checksPassed: true, judgeThreshold: 8, judgeAsked: true, judge: 6 };
+    expect(scorerOwnResult(own)).toEqual({ scorerPassed: false, judge: 6, awaitingScore: false });
+    expect(scorerOwnResult(own, 9)).toEqual({ scorerPassed: true, judge: 6, awaitingScore: false });
+    expect(scorerOwnResult({ ...own, judge: undefined }).awaitingScore).toBe(true);
   });
 
   it("waits for a judge only when the case asks for one and nobody has scored the run", () => {

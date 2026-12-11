@@ -23,6 +23,7 @@ import { caseHeading, type EvalCase } from "../shared/caseModel";
 import { estimateCost, runsOfCase, type CostHistory, type Rating } from "../shared/runModel";
 import { api, type CaseRunFolder } from "./api";
 import { TOOLS } from "../../../../components/tools/tools-registry";
+import { optionsToRun, useLineDrawings } from "./lineDrawings";
 import { LIST_COLOR, toolIcon } from "./sectionStyle";
 import {
   EMPTY,
@@ -40,7 +41,6 @@ import { RunProgress } from "./RunsTab";
 import {
   differingSettings,
   groupIntoSections,
-  improveQualityOptions,
   runSettings,
   summarizeRuns,
   VARIES,
@@ -88,7 +88,8 @@ const RunCaseDialog = ({
       .then(setHistory)
       .catch(() => setHistory({ byCaseAndModel: {}, byModel: {} }));
   }, []);
-  const runsPerCase = runsOfCase(c, improveQualityOptions()).length;
+  const lineDrawings = useLineDrawings([c]);
+  const runsPerCase = runsOfCase(c, optionsToRun(c.id, lineDrawings)).length;
   const estimate = history
     ? estimateCost([c.id], models, repeats, history, [LOCAL_DUMMY_MODEL_ID], () => runsPerCase)
     : null;
@@ -509,6 +510,7 @@ export const CaseResults = ({
     }));
   }, [shownFolders, c]);
   const outputs = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const lineDrawings = useLineDrawings([c]);
   const keyOf = (o: CaseOutput) => `${o.runId}/${o.folder}`;
   const ratingOf = (o: CaseOutput) => ratingsRef.current[o.runId]?.[o.folder] ?? EMPTY;
 
@@ -547,7 +549,8 @@ export const CaseResults = ({
 
   const start = (models: string[], repeats: number) => {
     onCloseRunDialog?.();
-    const expected = runsOfCase(c, improveQualityOptions()).length * models.length * repeats;
+    const expected =
+      runsOfCase(c, optionsToRun(c.id, lineDrawings)).length * models.length * repeats;
     api
       .startRun({
         cases: [c.id],

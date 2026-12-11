@@ -214,16 +214,20 @@ export interface ScoreRecord {
  * every check passed and the score reaches the tool's threshold. A verdict the
  * developer set comes from ratings.json and is applied after this. A run
  * awaits a score when the scorer has not scored it, or when its case asks for
- * a judge and it has neither the judge's score nor a rating. scores.json from before the scorer kept its findings
- * apart has the rating merged in: then a rated score is not the judge's, and
- * a verdict the developer set is not the scorer's.
+ * a judge and it has neither the judge's score nor a rating.
+ *
+ * scores.json holds only the scorer's findings, with checksPassed. Score files
+ * already on disk may instead have the rating merged in: those with
+ * checksPassed keep the judge's own score in scorerJudge, and those without it
+ * mark a rated score and a verdict as the developer's (judgeBy, verdictBy).
  */
 export const scorerOwnResult = (
   score: ScoreRecord | undefined,
   rating: number | null = null,
 ): { scorerPassed: boolean | null; judge: number | null; awaitingScore: boolean } => {
   if (score && typeof score.checksPassed === "boolean") {
-    const judge = typeof score.scorerJudge === "number" ? score.scorerJudge : null;
+    const own = "scorerJudge" in score ? score.scorerJudge : score.judge;
+    const judge = typeof own === "number" ? own : null;
     const value = rating ?? judge;
     const reaches = score.judgeThreshold == null || value === null || value >= score.judgeThreshold;
     return {

@@ -21,7 +21,7 @@ import { LOCAL_DUMMY_MODEL_ID } from "../../../../lib/localModels";
 import { TOOLS } from "../../../../components/tools/tools-registry";
 import { caseTitle, groupCasesByTool, type EvalCase } from "../shared/caseModel";
 import { estimateCost, runsOfCase, type CostHistory, type JobProgress } from "../shared/runModel";
-import { improveQualityOptions } from "./resultSections";
+import { optionsToRun, useLineDrawings } from "./lineDrawings";
 import { api, type Progress, type RunSummary } from "./api";
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
@@ -320,6 +320,7 @@ export const RunsTab = ({
   }, []);
   useEffect(refresh, [refresh]);
 
+  const lineDrawings = useLineDrawings(cases);
   const estimate = useMemo(
     () =>
       history
@@ -330,11 +331,13 @@ export const RunsTab = ({
             history,
             [LOCAL_DUMMY_MODEL_ID],
             (id) =>
-              runsOfCase(cases.find((c) => c.id === id) ?? { tool: "" }, improveQualityOptions())
-                .length,
+              runsOfCase(
+                cases.find((c) => c.id === id) ?? { tool: "" },
+                optionsToRun(id, lineDrawings),
+              ).length,
           )
         : null,
-    [history, chosenCases, chosenModels, repeats, cases],
+    [history, chosenCases, chosenModels, repeats, cases, lineDrawings],
   );
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];

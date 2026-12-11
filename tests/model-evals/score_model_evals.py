@@ -66,8 +66,12 @@ Judged:
     rubric and names what is wrong. The images it sees are listed in
     judge_images().
 
+scores.json holds only the scorer's own findings (scorer_verdict); ratings.json is
+applied for the report only (rated), so a rating can change without a rescore. The judge of an Improve Quality run is told the How Much to Do option the run used and
+what that option promises.
+
 RECOMMENDATION RULE (the audience is more sensitive to cost than to time)
-For each tool, a model is eligible when every one of its runs passed the
+For each tool, and for Improve Quality each How Much to Do option, a model is eligible when every one of its runs passed the
 hard checks. Among eligible models, the recommendation is the cheapest whose
 mean judge score is within JUDGE_MARGIN of the best eligible model's. For
 Improve Quality, which must be trustworthy every time, a model is eligible
@@ -103,6 +107,8 @@ OCR_MODEL = "google/gemini-3.8-flash"
 JUDGE_MODEL = "anthropic/claude-sonnet-5.5"
 JUDGE_MARGIN = 1.0
 IMPROVE_QUALITY_MIN_JUDGE = 8
+# Improve Quality's How Much to Do param (IMPROVE_QUALITY_OPTION_PARAM in manager/shared/runModel.ts).
+OPTION_PARAM = "changeAmount"
 # Images sent to the judge and the OCR model are scaled to this long edge, which
 # keeps a call cheap and is enough to read the lettering in the fixtures.
 VIEW_EDGE = 1568
@@ -400,7 +406,27 @@ UNRECOVERABLE_DETAIL = (
 )
 
 
-def judge_prompt(case):
+def option_promises(source):
+    """Each How Much to Do option's label and the tooltip that says what it promises,
+    from the text of tools-registry.ts, whose options are constants such as
+    IMPROVE_QUALITY_SHARPEN = "Just sharpen"."""
+    labels = dict(re.findall(r'^const (IMPROVE_QUALITY_\w+) = "([^"]*)";', source, re.M))
+    found = re.findall(r'\[(IMPROVE_QUALITY_\w+)\]: \{\s*description:\s*"([^"]*)"', source)
+    return {labels[name]: text for name, text in found if name in labels}
+
+
+def option_sentence(option):
+    """The sentence that tells the judge which How Much to Do option made the result, so
+    it holds the result to that option's promise; nothing when the run had no option."""
+    promise = option_promises(TOOLS_REGISTRY.read_text(encoding="utf-8")).get(option or "")
+    if not promise:
+        return ""
+    return f'The user chose "{option}", which promises: {promise} Judge the result against that promise.\n'
+
+
+def judge_prompt(case, params=None):
+    """What the judge is asked, with the params the run sent (the case's when not given)."""
+    params = case.get("params", {}) if params is None else params
     order = []
     if case.get("groundTruth"):
         order = [
@@ -426,7 +452,8 @@ def judge_prompt(case):
             order.append(f"image {n}: the result")
     return (
         "You are checking the output of an AI image tool for a children's book publishing app. "
-        f"The tool was asked: {json.dumps(case.get('params', {}))}.\n"
+        f"The tool was asked: {json.dumps(params)}.\n"
+        f"{option_sentence(params.get(OPTION_PARAM)) if case.get('tool') == 'improve_quality' else ''}"
         f"Images, in order: {'; '.join(order)}.\n\n"
         f"Rubric: {case['judge']}\n\n"
         f"{UNRECOVERABLE_DETAIL if case.get('groundTruth') else ''}"
@@ -437,15 +464,26 @@ def judge_prompt(case):
     )
 
 
+def failure(check, message, **fields):
+    """One failed check: the check's name, which the Model Evals Manager matches
+    on (reviewInputs.ts), the message people read, and any particulars, such as
+    the text a text check looked for."""
+    return {"check": check, "message": message, **fields}
+
+
+def messages(failures):
+    return [f["message"] for f in failures]
+
+
 def check_text(case, text, key):
     """The text checks of one reading of a result: `expectText` and `textEdits`."""
     if text is None:
-        return {"text": None, "failures": ["could not read the result's text"]}
+        return {"text": None, "failures": [failure("textRead", "could not read the result's text")]}
     checked = {"text": text, "failures": []}
     seen = normalize(text)
     for phrase in case.get("expectText", []):
         if normalize(phrase) not in seen:
-            checked["failures"].append(f"lettering '{phrase}' not readable")
+            checked["failures"].append(failure("lettering", f"lettering '{phrase}' not readable", text=phrase))
     if case.get("textEdits"):
         expected = normalize(source_text_for(case, key))
         missing = []
@@ -454,18 +492,20 @@ def check_text(case, text, key):
             if normalize(new) not in seen:
                 missing.append(new)
             if normalize(old) in seen:
-                checked["failures"].append(f"'{old}' still there")
+                checked["failures"].append(failure("oldText", f"'{old}' still there", text=old))
         count, changes, within = word_differences(expected, text, missing)
         for new, inside in zip(missing, within):
-            checked["failures"].append(f"'{new}' missing" + (f": {'; '.join(inside)}" if inside else ""))
+            checked["failures"].append(
+                failure("newText", f"'{new}' missing" + (f": {'; '.join(inside)}" if inside else ""), text=new)
+            )
         checked["wordErrors"] = count
         checked["wordChanges"] = changes + [c for inside in within for c in inside]
         if count > case.get("maxWordErrors", 0):
-            checked["failures"].append(f"{count} words wrong elsewhere: {'; '.join(changes)}")
+            checked["failures"].append(failure("otherWords", f"{count} words wrong elsewhere: {'; '.join(changes)}"))
     return checked
 
 
-def score_run(run_dir, cases, key, judgments, ratings, api_judge):
+def score_run(run_dir, cases, key, judgments, api_judge):
     run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     case = cases[run["case"]]
     s = {
@@ -473,6 +513,7 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
         "tool": case["tool"],
         "model": run["model"],
         "repeat": run.get("repeat"),
+        "option": (run.get("params") or {}).get(OPTION_PARAM) if case["tool"] == "improve_quality" else None,
         "seconds": run.get("seconds"),
         "costUsd": round(run.get("costUsd") or 0.0, 5),
         "failures": [],
@@ -481,9 +522,8 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
     }
     result, by_role = main_result(run_dir, run)
     if run.get("error") or result is None or not result.exists():
-        s["failures"].append(f"no result: {run.get('error') or 'nothing saved'}")
-        s["passed"] = False
-        return s
+        s["failures"].append(failure("result", f"no result: {run.get('error') or 'nothing saved'}"))
+        return scorer_verdict(s, case)
     s["image"] = str(result.relative_to(run_dir.parent))
     width, height = Image.open(result).size
     s["size"] = f"{width}x{height}"
@@ -491,10 +531,10 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
     if case.get("expectedLongEdge"):
         source = Image.open(HERE / case["image"])
         if max(width, height) < case["expectedLongEdge"]:
-            s["failures"].append(f"long edge {max(width, height)} < {case['expectedLongEdge']}")
+            s["failures"].append(failure("size", f"long edge {max(width, height)} < {case['expectedLongEdge']}"))
         shape_error = abs((width / height) / (source.width / source.height) - 1)
         if shape_error > 0.01:
-            s["failures"].append(f"shape off by {shape_error:.1%}")
+            s["failures"].append(failure("size", f"shape off by {shape_error:.1%}"))
     if case.get("groundTruth"):
         s.update(fidelity(result, HERE / case["groundTruth"], HERE / case["image"]))
     if case.get("editRegion"):
@@ -503,18 +543,20 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
         pieces = len(by_role.get("piece", []))
         s["pieces"] = pieces
         if pieces != case["expectedPieces"]:
-            s["failures"].append(f"{pieces} pieces, expected {case['expectedPieces']}")
+            s["failures"].append(failure("pieces", f"{pieces} pieces, expected {case['expectedPieces']}"))
     if case.get("maxColoredPixelShare") is not None:
         share = colored_pixel_share(result)
         s["coloredPixelShare"] = share
         if share > case["maxColoredPixelShare"]:
-            s["failures"].append(f"{share:.1%} of pixels colored, at most {case['maxColoredPixelShare']:.1%} allowed")
+            s["failures"].append(
+                failure("coloredShare", f"{share:.1%} of pixels colored, at most {case['maxColoredPixelShare']:.1%} allowed")
+            )
     if result.suffix.lower() == ".gif":
         frames = gif_frames(result)
         s["frames"] = len(frames)
         frame_sheet(frames, run_dir / "frames.png")
         if case.get("minFrames") and len(frames) < case["minFrames"]:
-            s["failures"].append(f"{len(frames)} frames, at least {case['minFrames']} expected")
+            s["failures"].append(failure("frames", f"{len(frames)} frames, at least {case['minFrames']} expected"))
 
     if case.get("textEdits") or case.get("expectText"):
         # A result that fails is read again, up to TEXT_READS times, and the
@@ -539,7 +581,7 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
 
     if case.get("judge"):
         images = judge_images(case, result, by_role)
-        s["judgeRequest"] = {"prompt": judge_prompt(case), "images": [str(Path(p).resolve()) for p in images]}
+        s["judgeRequest"] = {"prompt": judge_prompt(case, run.get("params")), "images": [str(Path(p).resolve()) for p in images]}
         verdict = judgments.get(run_dir.name)
         if verdict is None and api_judge:
             reply, cost = ask(JUDGE_MODEL, s["judgeRequest"]["prompt"], images, key)
@@ -558,40 +600,53 @@ def score_run(run_dir, cases, key, judgments, ratings, api_judge):
             s["judgeProblems"] = verdict.get("problems") or "; ".join(cons)
             s["judgeBy"] = verdict.get("by", JUDGE_MODEL if api_judge else "agent")
         elif api_judge:
-            s["failures"].append("judge gave no score")
+            s["failures"].append(failure("judgeGave", "judge gave no score"))
 
     if case["tool"] == "improve_quality":
         if s.get("ssim") is not None and s["ssim"] < s["ssimPlainEnlargement"]:
-            s["failures"].append(f"SSIM {s['ssim']} below plain enlargement {s['ssimPlainEnlargement']}")
+            s["failures"].append(failure("ssim", f"SSIM {s['ssim']} below plain enlargement {s['ssimPlainEnlargement']}"))
     s["scoringCostUsd"] = round(s["scoringCostUsd"], 5)
-    return apply_rating(s, case, ratings.get(run_dir.name) or {})
+    return scorer_verdict(s, case)
 
 
-def apply_rating(s, case, rating):
-    """The score's judge threshold and verdict, with the developer's rating and verdict over
-    the scorer's. The scorer's own findings are kept apart from the rating, because the Model
-    Evals Manager applies ratings.json itself and a rating can change or be cleared later:
-    scorerJudge is the judge's score, checksPassed whether every check but the judge's
-    threshold passed, judgeThreshold that threshold (None when the tool has none), and judgeAsked
-    whether the case asks for a judge at all."""
+def scorer_verdict(s, case):
+    """The scorer's own verdict on a run, which is all scores.json holds: the developer's
+    ratings are applied where they are read (rated() for this report, and the Model Evals
+    Manager's scorerOwnResult), so that a rating can change or be cleared without a rescore.
+    checksPassed is whether every check but the judge's threshold passed, judgeThreshold that
+    threshold (None when the tool has none), and judgeAsked whether the case asks for a judge."""
 
-    s["scorerJudge"] = s.get("judge")
     s["checksPassed"] = not s["failures"]
     s["judgeThreshold"] = IMPROVE_QUALITY_MIN_JUDGE if case["tool"] == "improve_quality" else None
     s["judgeAsked"] = bool(case.get("judge"))
-    if rating.get("rating") is not None:
-        s["judge"] = int(rating["rating"])
-        s["judgeBy"] = "human"
-        if rating.get("note"):
-            s["judgeProblems"] = rating["note"]
-    judge = s.get("judge")
-    if case["tool"] == "improve_quality" and judge is not None and judge < IMPROVE_QUALITY_MIN_JUDGE:
-        s["failures"].append(f"judge {judge} < {IMPROVE_QUALITY_MIN_JUDGE}")
+    s["failures"] += threshold_failures(s.get("judge"), s["judgeThreshold"])
     s["passed"] = not s["failures"]
-    if rating.get("verdict") in ("pass", "fail"):
-        s["passed"] = rating["verdict"] == "pass"
-        s["verdictBy"] = "human"
     return s
+
+
+def threshold_failures(judge, threshold):
+    if threshold is None or judge is None or judge >= threshold:
+        return []
+    return [failure("judgeThreshold", f"judge {judge} < {threshold}")]
+
+
+def rated(s, rating):
+    """A run's score as the report shows it: the developer's rating in place of the judge's
+    score, the threshold judged on that, and the developer's verdict over the scorer's."""
+    rating = rating or {}
+    r = dict(s)
+    if rating.get("rating") is not None:
+        r["judge"] = int(rating["rating"])
+        r["judgeBy"] = "human"
+        if rating.get("note"):
+            r["judgeProblems"] = rating["note"]
+    r["failures"] = [f for f in s["failures"] if f["check"] != "judgeThreshold"]
+    r["failures"] += threshold_failures(r.get("judge"), s.get("judgeThreshold"))
+    r["passed"] = not r["failures"]
+    if rating.get("verdict") in ("pass", "fail"):
+        r["passed"] = rating["verdict"] == "pass"
+        r["verdictBy"] = "human"
+    return r
 
 
 _source_text = {}
@@ -608,14 +663,28 @@ def source_text_for(case, key):
 # ---------------------------------------------------------------- report
 
 
+def summary_key(s):
+    """The report's group for a run: its tool, or for a run with a How Much to Do option,
+    the tool and the option, since each option promises something different."""
+    return f"{s['tool']}: {s['option']}" if s.get("option") else s["tool"]
+
+
 def summarize(scores, tools):
-    """Per tool: each model's totals and the recommended model, in the app's order of tools."""
+    """Per tool (and per How Much to Do option): each model's totals and the recommended
+    model, in the app's order of tools. The scores are as the report shows them (rated())."""
     order = [t["id"] for t in tools]
+    options = list(option_promises(TOOLS_REGISTRY.read_text(encoding="utf-8")))
+
+    def place(s):
+        """The app's order of tools, then the menu's order of options, then runs with none."""
+        tool = order.index(s["tool"]) if s["tool"] in order else len(order)
+        return tool, options.index(s["option"]) if s.get("option") in options else len(options)
+
     table = {}
-    for s in sorted(scores, key=lambda s: order.index(s["tool"]) if s["tool"] in order else len(order)):
-        table.setdefault(s["tool"], {}).setdefault(s["model"], []).append(s)
+    for s in sorted(scores, key=place):
+        table.setdefault(summary_key(s), {}).setdefault(s["model"], []).append(s)
     summary = {}
-    for tool, by_model in table.items():
+    for key, by_model in table.items():
         rows = []
         for model, runs in by_model.items():
             judged = [r["judge"] for r in runs if r.get("judge") is not None]
@@ -644,14 +713,26 @@ def summarize(scores, tools):
                 f"passed every hard check; judged {pick['meanJudge']} against the best {best}; "
                 f"the cheapest within {JUDGE_MARGIN} of the best at ${pick['meanCost']:.3f} a run"
             )
-        summary[tool] = {"rows": rows, "recommendation": recommendation, "reason": reason}
+        first = next(iter(by_model.values()))[0]
+        summary[key] = {
+            "tool": first["tool"],
+            "option": first.get("option"),
+            "rows": rows,
+            "recommendation": recommendation,
+            "reason": reason,
+        }
     return summary
+
+
+def group_heading(info, tools):
+    heading = tool_heading(info["tool"], tools)
+    return f"{heading}, {info['option']}" if info.get("option") else heading
 
 
 def write_reports(out_dir, scores, summary, tools):
     md = ["# Model evals", ""]
-    for tool, info in summary.items():
-        md += [f"## {tool_heading(tool, tools)}", ""]
+    for key, info in summary.items():
+        md += [f"## {group_heading(info, tools)}", ""]
         md += [f"**Recommendation:** {info['recommendation'] or 'none'}. {info['reason']}.", ""]
         md += ["| Model | Runs passed | Mean judge | Lowest judge | Mean cost | Mean seconds |", "|---|---|---|---|---|---|"]
         for r in info["rows"]:
@@ -661,13 +742,13 @@ def write_reports(out_dir, scores, summary, tools):
             )
         md += ["", "| Case | Model | Run | Passed | Judge | Cost | Seconds | Measurements | What went wrong |"]
         md += ["|---|---|---|---|---|---|---|---|---|"]
-        for s in [s for s in scores if s["tool"] == tool]:
+        for s in [s for s in scores if summary_key(s) == key]:
             measured = ", ".join(
                 f"{k} {s[k]}"
                 for k in ("size", "ssim", "ssimPlainEnlargement", "psnr", "outsideChange", "wordErrors", "pieces")
                 if k in s
             )
-            wrong = "; ".join(s["failures"] + ([s["judgeProblems"]] if s.get("judgeProblems") else []))
+            wrong = "; ".join(messages(s["failures"]) + ([s["judgeProblems"]] if s.get("judgeProblems") else []))
             md.append(
                 f"| {s['case']} | {s['model']} | {s['repeat']} | {'yes' if s['passed'] else 'NO'} | "
                 f"{s.get('judge', '')} | ${s['costUsd']:.3f} | {s['seconds']} | {measured} | {wrong.replace('|', '/')} |"
@@ -679,14 +760,14 @@ def write_reports(out_dir, scores, summary, tools):
     (out_dir / "report.md").write_text("\n".join(md) + "\n", encoding="utf-8")
 
     cards = []
-    for tool, info in summary.items():
-        cards.append(f"<h2>{html.escape(tool_heading(tool, tools))}</h2>")
+    for key, info in summary.items():
+        cards.append(f"<h2>{html.escape(group_heading(info, tools))}</h2>")
         cards.append(
             f"<p><b>Recommendation: {html.escape(info['recommendation'] or 'none')}</b>. {html.escape(info['reason'])}.</p>"
         )
-        for s in [s for s in scores if s["tool"] == tool]:
+        for s in [s for s in scores if summary_key(s) == key]:
             image = f'<img src="{html.escape(s["image"])}">' if s.get("image") else ""
-            notes = html.escape("; ".join(s["failures"] + ([s["judgeProblems"]] if s.get("judgeProblems") else [])))
+            notes = html.escape("; ".join(messages(s["failures"]) + ([s["judgeProblems"]] if s.get("judgeProblems") else [])))
             cards.append(
                 f'<div class="run {"ok" if s["passed"] else "bad"}">{image}<div><b>{html.escape(s["case"])}</b><br>'
                 f'{html.escape(s["model"])} #{s["repeat"]}<br>judge {s.get("judge", "-")}, ${s["costUsd"]:.3f}, '
@@ -728,19 +809,20 @@ def main():
         if (p / "run.json").exists() and read_json(p / "run.json").get("case") in cases
     )
     with ThreadPoolExecutor(max_workers=4) as pool:
-        scores = list(pool.map(lambda d: score_run(d, cases, key, judgments, ratings, api_judge), run_dirs))
+        scores = list(pool.map(lambda d: score_run(d, cases, key, judgments, api_judge), run_dirs))
     tools = app_tools()
-    summary = summarize(scores, tools)
+    shown = [rated(s, ratings.get(s["folder"])) for s in scores]
+    summary = summarize(shown, tools)
     (out_dir / "scores.json").write_text(json.dumps({"scores": scores, "summary": summary}, indent=2), encoding="utf-8")
     # What is still waiting for a judge, for the agents that judge on the
     # developer's Claude subscription (see the evaluate-image-models skill).
     pending = {
         s["folder"]: s["judgeRequest"]
-        for s in scores
+        for s in shown
         if s.get("judgeRequest") and s.get("judge") is None
     }
     (out_dir / "judge-requests.json").write_text(json.dumps(pending, indent=2), encoding="utf-8")
-    write_reports(out_dir, scores, summary, tools)
+    write_reports(out_dir, shown, summary, tools)
     print((out_dir / "report.md").read_text(encoding="utf-8"))
     if pending:
         print(f"\n{len(pending)} runs wait for a judge: see judge-requests.json, then score again.")

@@ -11,14 +11,18 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from score_model_evals import (  # noqa: E402
-    apply_rating,
     HERE,
     app_tools,
+    check_text,
     colored_pixel_share,
+    failure,
     gif_frames,
     judge_images,
     judge_prompt,
+    option_promises,
+    rated,
     read_tools,
+    scorer_verdict,
     summarize,
     tool_heading,
     word_differences,
@@ -72,6 +76,14 @@ class JudgeRequest(unittest.TestCase):
         self.assertEqual(judge_images(edit, Path("result.png"), {}), [HERE / "fixtures/page.jpg", Path("result.png")])
         self.assertNotIn("cannot be recovered", judge_prompt(edit))
 
+
+    def test_an_improve_quality_judge_is_told_the_option_the_run_used_and_its_promise(self):
+        iq = {**self.restore, "tool": "improve_quality"}
+        prompt = judge_prompt(iq, {"changeAmount": "Just sharpen"})
+        self.assertIn('"changeAmount": "Just sharpen"', prompt)
+        self.assertIn('The user chose "Just sharpen", which promises: Makes the picture larger and sharper', prompt)
+        self.assertNotIn("The user chose", judge_prompt(iq, {}))
+        self.assertNotIn("The user chose", judge_prompt({**self.restore, "tool": "edit"}, {"changeAmount": "Recreate"}))
 
     def test_a_gif_judge_sees_the_sheet_of_frames_and_is_told_their_order(self):
         animate = {"params": {}, "references": ["fixtures/cat.jpg"], "minFrames": 6, "judge": "Does it loop?"}
@@ -163,8 +175,10 @@ class Tools(unittest.TestCase):
         self.assertEqual(sorted({c["tool"] for c in cases} - known), [])
 
 
-def score(tool, model, judge, cost, passed=True):
-    return {"tool": tool, "model": model, "judge": judge, "costUsd": cost, "seconds": 10, "passed": passed}
+def score(tool, model, judge, cost, passed=True, option=None):
+    return {
+        "tool": tool, "model": model, "judge": judge, "costUsd": cost, "seconds": 10, "passed": passed, "option": option
+    }
 
 
 class Summary(unittest.TestCase):
@@ -185,31 +199,83 @@ class Summary(unittest.TestCase):
         self.assertEqual(summary["iq"]["recommendation"], "a")
         self.assertEqual([r["model"] for r in summary["extract"]["rows"]], ["a"])
 
+    def test_each_option_gets_its_own_recommendation(self):
+        summary = summarize(
+            [
+                score("iq", "b", 9, 0.02),
+                score("iq", "a", 9, 0.10, option="Recreate"),
+                score("iq", "b", 9, 0.02, option="Recreate"),
+                score("iq", "a", 9, 0.10, option="Just sharpen"),
+                score("iq", "b", 9, 0.02, option="Just sharpen", passed=False),
+            ],
+            read_tools(REGISTRY_SAMPLE),
+        )
+        self.assertEqual(
+            [(k, v["option"], v["recommendation"]) for k, v in summary.items()],
+            [("iq: Just sharpen", "Just sharpen", "a"), ("iq: Recreate", "Recreate", "b"), ("iq", None, "b")],
+        )
+        self.assertEqual(
+            {k: (v["option"], v["recommendation"]) for k, v in summary.items()},
+            {"iq: Just sharpen": ("Just sharpen", "a"), "iq: Recreate": ("Recreate", "b"), "iq": (None, "b")},
+        )
+
     def test_a_tool_the_app_does_not_have_comes_last(self):
         summary = summarize([score("gone", "a", 9, 0.1), score("make", "a", 9, 0.1)], read_tools(REGISTRY_SAMPLE))
         self.assertEqual(list(summary), ["make", "gone"])
 
 
-class ApplyRatingTest(unittest.TestCase):
+class OptionPromises(unittest.TestCase):
+    def test_every_how_much_to_do_option_has_its_tooltip(self):
+        promises = option_promises((HERE.parent.parent / "components/tools/tools-registry.ts").read_text(encoding="utf-8"))
+        self.assertEqual(list(promises), ["Just sharpen", "Sharpen and clean up", "Recreate"])
+        self.assertTrue(all(text.endswith(".") for text in promises.values()))
+
+
+class Failures(unittest.TestCase):
+    def test_each_text_failure_names_its_check_and_its_text(self):
+        case = {"expectText": ["Hello", "World"]}
+        self.assertEqual(
+            check_text(case, "hello there", None)["failures"],
+            [{"check": "lettering", "message": "lettering 'World' not readable", "text": "World"}],
+        )
+        self.assertEqual(check_text(case, None, None)["failures"][0]["check"], "textRead")
+
+
+class ScorerVerdict(unittest.TestCase):
     IQ = {"tool": "improve_quality", "judge": "rubric"}
 
-    def test_the_scorer_keeps_its_own_findings_beside_the_developers_rating(self):
-        s = apply_rating({"judge": 9, "failures": []}, self.IQ, {"rating": 3, "verdict": "fail"})
+    def test_scores_hold_only_the_scorers_own_findings(self):
+        s = scorer_verdict({"judge": 5, "failures": []}, self.IQ)
         self.assertEqual(
-            (s["scorerJudge"], s["checksPassed"], s["judgeThreshold"], s["judgeAsked"]), (9, True, 8, True)
+            (s["judge"], s["checksPassed"], s["judgeThreshold"], s["judgeAsked"], s["passed"]), (5, True, 8, True, False)
         )
-        self.assertEqual((s["judge"], s["judgeBy"], s["passed"], s["verdictBy"]), (3, "human", False, "human"))
-        self.assertEqual(s["failures"], ["judge 3 < 8"])
+        self.assertEqual([f["check"] for f in s["failures"]], ["judgeThreshold"])
+        self.assertNotIn("judgeBy", s)
 
     def test_checks_passed_leaves_out_only_the_judge_threshold(self):
-        ssim = apply_rating({"judge": 5, "failures": ["SSIM 0.7 below plain enlargement 0.8"]}, self.IQ, {})
-        self.assertFalse(ssim["checksPassed"])
-        low = apply_rating({"judge": 5, "failures": []}, self.IQ, {})
-        self.assertEqual((low["checksPassed"], low["passed"]), (True, False))
+        ssim = scorer_verdict({"judge": 9, "failures": [failure("ssim", "SSIM 0.7 below plain enlargement 0.8")]}, self.IQ)
+        self.assertEqual((ssim["checksPassed"], ssim["passed"]), (False, False))
 
     def test_a_tool_without_a_threshold_or_a_rubric_says_so(self):
-        s = apply_rating({"failures": []}, {"tool": "change_text"}, {})
-        self.assertEqual((s["scorerJudge"], s["judgeThreshold"], s["judgeAsked"]), (None, None, False))
+        s = scorer_verdict({"failures": []}, {"tool": "change_text"})
+        self.assertEqual((s["judgeThreshold"], s["judgeAsked"], s["passed"]), (None, False, True))
+
+
+class Rated(unittest.TestCase):
+    IQ = {"tool": "improve_quality", "judge": "rubric"}
+
+    def test_the_report_judges_the_threshold_by_the_developers_rating(self):
+        low = scorer_verdict({"judge": 5, "failures": []}, self.IQ)
+        r = rated(low, {"rating": 9, "note": "fine"})
+        self.assertEqual((r["judge"], r["judgeBy"], r["passed"], r["failures"]), (9, "human", True, []))
+        self.assertEqual(low["judge"], 5)
+        high = rated(scorer_verdict({"judge": 9, "failures": []}, self.IQ), {"rating": 3})
+        self.assertEqual([f["message"] for f in high["failures"]], ["judge 3 < 8"])
+
+    def test_a_verdict_of_the_developers_wins_and_no_rating_leaves_the_score_as_it_is(self):
+        s = scorer_verdict({"judge": 9, "failures": []}, self.IQ)
+        self.assertEqual(rated(s, {"verdict": "fail"})["passed"], False)
+        self.assertEqual(rated(s, None), {**s})
 
 
 if __name__ == "__main__":

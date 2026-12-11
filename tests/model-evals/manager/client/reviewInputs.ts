@@ -2,7 +2,7 @@
 // so that it can be tested without React.
 
 import { IMPROVE_QUALITY_TOOL_ID, type EvalCase } from "../shared/caseModel";
-import { fixtureUrl, runFileUrl, type RunJson, type Score } from "./api";
+import { fixtureUrl, runFileUrl, type RunJson, type Score, type ScorerFailure } from "./api";
 
 export interface Output {
   folder: string;
@@ -110,20 +110,45 @@ export const whatWasSent = (outputs: Output[]) => {
 /** The scorer applies this check only to a result that has a judge's score. */
 export const JUDGE_CHECK = "The judge scores it 8 or more";
 
+/** One failed check, with the check's name when the scorer recorded one. */
+interface Failure {
+  check?: string;
+  message: string;
+  text?: string;
+}
+
+const failureOf = (f: ScorerFailure): Failure => (typeof f === "string" ? { message: f } : f);
+
+/**
+ * Whether a failure is of the named check (score_model_evals.py's failure()),
+ * and when `text` is given, about that text. A score from before the scorer
+ * named its checks has only the message, which `oldMessage` matches instead.
+ */
+const isCheck = (
+  f: Failure,
+  check: string,
+  oldMessage: (message: string) => boolean,
+  text?: string,
+) =>
+  f.check !== undefined
+    ? f.check === check && (text === undefined || f.text === text)
+    : oldMessage(f.message);
+
 interface CheckSpec {
   label: string;
-  /** Whether one of the scorer's failure messages is this check failing. */
-  failedBy: (failure: string) => boolean;
+  /** Whether one of the scorer's failures is this check failing. */
+  failedBy: (failure: Failure) => boolean;
   /** Checked on the text the scorer read from the picture, so not checked when it read none. */
   readsText?: boolean;
 }
 
 /** The scorer's failure when it could not read the result's text (check_text). */
 const TEXT_NOT_READ = "could not read the result's text";
+const textNotRead = (f: Failure) => isCheck(f, "textRead", (m) => m === TEXT_NOT_READ);
 
 export const PICTURE_CHECK: CheckSpec = {
   label: "A picture came back",
-  failedBy: (f) => f.startsWith("no result"),
+  failedBy: (f) => isCheck(f, "result", (m) => m.startsWith("no result")),
 };
 
 /**
@@ -136,38 +161,45 @@ const checkSpecs = (c: EvalCase): CheckSpec[] => {
   if (c.expectedLongEdge)
     specs.push({
       label: `At least ${c.expectedLongEdge}px on its long edge, in the input's shape`,
-      failedBy: (f) => f.startsWith("long edge ") || f.startsWith("shape off by "),
+      failedBy: (f) =>
+        isCheck(f, "size", (m) => m.startsWith("long edge ") || m.startsWith("shape off by ")),
     });
   if (c.groundTruth && c.tool === IMPROVE_QUALITY_TOOL_ID)
     specs.push({
       label: "At least as close to the clean original (SSIM) as a plain enlargement",
-      failedBy: (f) => f.startsWith("SSIM "),
+      failedBy: (f) => isCheck(f, "ssim", (m) => m.startsWith("SSIM ")),
     });
   if (c.expectedPieces !== undefined)
     specs.push({
       label: `Split into exactly ${c.expectedPieces} piece(s)`,
-      failedBy: (f) => /^\d+ pieces, expected /.test(f),
+      failedBy: (f) => isCheck(f, "pieces", (m) => /^\d+ pieces, expected /.test(m)),
     });
   for (const phrase of c.expectText ?? [])
     specs.push({
       label: `The lettering "${phrase}" is readable`,
-      failedBy: (f) => f === `lettering '${phrase}' not readable`,
+      failedBy: (f) =>
+        isCheck(f, "lettering", (m) => m === `lettering '${phrase}' not readable`, phrase),
       readsText: true,
     });
   for (const [oldText, newText] of c.textEdits ?? [])
     specs.push({
       label: `The text has "${newText}" and no longer "${oldText}"`,
-      failedBy: (f) => f.startsWith(`'${newText}' missing`) || f === `'${oldText}' still there`,
+      failedBy: (f) =>
+        isCheck(f, "newText", (m) => m.startsWith(`'${newText}' missing`), newText) ||
+        isCheck(f, "oldText", (m) => m === `'${oldText}' still there`, oldText),
       readsText: true,
     });
   if (c.textEdits?.length)
     specs.push({
       label: `At most ${c.maxWordErrors ?? 0} other word(s) changed`,
-      failedBy: (f) => / words wrong elsewhere: /.test(f),
+      failedBy: (f) => isCheck(f, "otherWords", (m) => / words wrong elsewhere: /.test(m)),
       readsText: true,
     });
   if (c.tool === IMPROVE_QUALITY_TOOL_ID && c.judge)
-    specs.push({ label: JUDGE_CHECK, failedBy: (f) => /^judge \d+ < \d+$/.test(f) });
+    specs.push({
+      label: JUDGE_CHECK,
+      failedBy: (f) => isCheck(f, "judgeThreshold", (m) => /^judge \d+ < \d+$/.test(m)),
+    });
   return specs;
 };
 
@@ -191,9 +223,9 @@ export interface CheckLine {
  */
 export const objectiveChecks = (c: EvalCase | undefined, s: Score | undefined): CheckLine[] => {
   if (!s) return [];
-  const failures = s.failures ?? [];
+  const failures = (s.failures ?? []).map(failureOf);
   const specs = [PICTURE_CHECK, ...(c ? checkSpecs(c) : [])];
-  const failed = (f: string): CheckLine => ({ passed: false, ...describeFailure(f) });
+  const failed = (f: Failure): CheckLine => ({ passed: false, ...describeFailure(f.message) });
   const noPicture = failures.filter(PICTURE_CHECK.failedBy);
   if (noPicture.length) return noPicture.map(failed);
   const lines: CheckLine[] = [];
@@ -205,7 +237,7 @@ export const objectiveChecks = (c: EvalCase | undefined, s: Score | undefined): 
         label: spec.label,
         passed:
           (spec.label === JUDGE_CHECK && s.judge === undefined) ||
-          (spec.readsText && failures.includes(TEXT_NOT_READ))
+          (spec.readsText && failures.some(textNotRead))
             ? null
             : true,
       });
@@ -325,12 +357,18 @@ const quoted = (failure: string, pattern: RegExp) => pattern.exec(failure)?.[1];
  */
 export const textProblems = (score: Score | undefined): TextProblem[] => {
   const problems: TextProblem[] = [];
-  for (const failure of score?.failures ?? []) {
+  for (const f of (score?.failures ?? []).map(failureOf)) {
+    const textOf = (check: string, oldPattern: RegExp) =>
+      f.check !== undefined
+        ? f.check === check
+          ? f.text
+          : undefined
+        : quoted(f.message, oldPattern);
     const wanted =
-      quoted(failure, /^'(.*)' missing(?:: .*)?$/s) ??
-      quoted(failure, /^lettering '(.*)' not readable$/s);
+      textOf("newText", /^'(.*)' missing(?:: .*)?$/s) ??
+      textOf("lettering", /^lettering '(.*)' not readable$/s);
     if (wanted !== undefined) problems.push({ find: wanted, expected: wanted });
-    const stale = quoted(failure, /^'(.*)' still there$/s);
+    const stale = textOf("oldText", /^'(.*)' still there$/s);
     if (stale !== undefined) problems.push({ find: stale, expected: null });
   }
   const changes = Array.isArray(score?.wordChanges) ? (score.wordChanges as string[]) : [];

@@ -299,9 +299,15 @@ export const summarizeByTool = (runs: ReportRun[]): Map<string, ModelOnTool[]> =
 };
 
 /**
+ * How far below the best mean score a cheaper model may be and still be picked.
+ * score_model_evals.py's JUDGE_MARGIN is the same value; a test checks that they agree.
+ */
+export const JUDGE_MARGIN = 1;
+
+/**
  * The model these evals favor, by the rule the scorer's report recommends by:
  * of the models with a score that passed every run that has a verdict and had
- * no errors, the cheapest whose mean score is within 1 point of the best such
+ * no errors, the cheapest whose mean score is within JUDGE_MARGIN of the best such
  * mean score (the audience cares more about cost than time). Only models that
  * ran as many of the tool's cases as the most-tested model are compared, so a
  * model with one lucky run does not win. Null when none qualifies.
@@ -320,7 +326,7 @@ export const cheapestNearBest = (models: ModelOnTool[]): string | null => {
   );
   if (!eligible.length) return null;
   const best = Math.max(...eligible.map((m) => m.meanScore!));
-  const near = eligible.filter((m) => m.meanScore! >= best - 1);
+  const near = eligible.filter((m) => m.meanScore! >= best - JUDGE_MARGIN);
   near.sort((a, b) => (a.meanCostUsd ?? Infinity) - (b.meanCostUsd ?? Infinity));
   return near[0].model;
 };

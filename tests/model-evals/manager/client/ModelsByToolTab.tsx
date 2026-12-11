@@ -16,6 +16,7 @@ import { toolRunCallsOpenRouter } from "../../../../lib/toolHelpers";
 import type { ToolDefinition } from "../../../../types";
 import {
   cheapestNearBest,
+  JUDGE_MARGIN,
   summarizeByTool,
   type ModelOnTool,
   type ReportRun,
@@ -32,8 +33,7 @@ const offeredModels = (tool: ToolDefinition) =>
     .map((m) => m.id)
     .filter((id) => id !== LOCAL_DUMMY_MODEL_ID);
 
-const PICK_TIP =
-  "Of the models that ran as many of this tool's cases as the most-tested one, passed every run that has a verdict and had no errors: the cheapest whose mean score is within 1 point of the best. The scorer's report recommends by the same rule.";
+const PICK_TIP = `Of the models that ran as many of this tool's cases as the most-tested one, passed every run that has a verdict, had no errors and have no run awaiting a score: the cheapest whose mean score is within ${JUDGE_MARGIN} point${JUDGE_MARGIN === 1 ? "" : "s"} of the best. The scorer's report recommends by the same rule.`;
 
 const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] }) => {
   const offered = offeredModels(tool);
@@ -127,6 +127,9 @@ const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] 
               <th>Runs</th>
               <th>Cases</th>
               <th>Passed</th>
+              <Tooltip title="Runs that the scorer has not scored, or that wait for the judge's score or your rating. A model with any of these is not picked.">
+                <th>Awaiting a score</th>
+              </Tooltip>
               <Tooltip title="Your rating where you gave one, else the judge's, out of 10.">
                 <th>Score</th>
               </Tooltip>
@@ -224,6 +227,7 @@ const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] 
                           </Box>
                         ) : null}
                       </td>
+                      <td data-testid="awaiting-score">{s.awaitingScore || "–"}</td>
                       <td>
                         <Box component="span" sx={{ fontWeight: 600 }}>
                           {num(s.meanScore)}
@@ -243,7 +247,7 @@ const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] 
                       <td>{s.meanSeconds === null ? "–" : `${Math.round(s.meanSeconds)} s`}</td>
                     </>
                   ) : (
-                    <Box component="td" colSpan={8} sx={{ color: "text.secondary" }}>
+                    <Box component="td" colSpan={9} sx={{ color: "text.secondary" }}>
                       No eval runs on this tool yet.
                     </Box>
                   )}

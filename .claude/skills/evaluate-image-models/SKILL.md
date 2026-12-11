@@ -22,8 +22,9 @@ The suite lives in `tests/model-evals/`:
 - `model-evals.spec.ts`: runs the cases through `window.__bloomModelEvalRun`
   (`lib/modelEvalRun.ts`), which runs the same code as the Go button. Its header lists the
   environment variables and the output layout.
-- `score_model_evals.py`: checks each result, merges judges' and the developer's ratings, and
-  writes `report.md` and `report.html` with a recommendation per tool, in the order of the
+- `score_model_evals.py`: checks each result and writes its own findings to `scores.json`; it
+  applies the developer's ratings only to `report.md` and `report.html`, which give a
+  recommendation per tool (per How Much to Do option for Improve Quality), in the order of the
   app's tool list (it reads the titles and sections from `components/tools/tools-registry.ts`). Its docstring states
   every check, the order judgments take precedence in, and the recommendation rule; read it
   before explaining a result.

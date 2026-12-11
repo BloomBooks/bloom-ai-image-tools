@@ -3,7 +3,16 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { resetImageToolsPersistence, setOpenRouterApiKey } from "../playwright_helpers";
+import { RESOLVED_IMAGE_KIND_PARAM } from "../../lib/imageKind";
 import { LOCAL_DUMMY_MODEL_ID } from "../../lib/localModels";
+import { IMPROVE_QUALITY_TOOL_ID } from "./manager/shared/caseModel";
+import {
+  IMPROVE_QUALITY_OPTION_PARAM,
+  jobLabel,
+  optionsWithDistinctPrompts,
+  runFolderName,
+  runsOfCase,
+} from "./manager/shared/runModel";
 
 // Model evaluations through the app's own tool-running code. Each case in
 // cases.json goes to the `window.__bloomModelEvalRun` test hook
@@ -28,12 +37,23 @@ import { LOCAL_DUMMY_MODEL_ID } from "../../lib/localModels";
 // "debug/local-dummy-extract-cast" (the Local Dummy) needs no key and costs nothing.
 // A case with "disabled": true is left out unless MODEL_EVAL_CASES names it.
 //
-// One page runs every (case, model, repeat), with MODEL_EVAL_CONCURRENCY of
-// them (default 2) in flight at once. Each writes
-// <MODEL_EVAL_OUT>/<case>--<model with "/" as "_">--<repeat>/ holding run.json and
+// An Improve Quality case whose params do not set How Much to Do (changeAmount)
+// runs once with each of its options, in the menu's order (runsOfCase in
+// manager/shared/runModel.ts). When the app's pixel check (lib/imageKind.ts),
+// run in the page before anything is queued, calls its picture a line drawing,
+// the case runs only the options whose prompts for a line drawing differ
+// (optionsWithDistinctPrompts), since the others send the same prompt.
+//
+// One page runs every (case, option, model, repeat), with MODEL_EVAL_CONCURRENCY
+// of them (default 2) in flight at once. Before it starts any it prints
+// "queued  <label>" for each, which the case manager's Run tab reads. Each writes
+// <MODEL_EVAL_OUT>/<case>--<model with "/" as "_">--<repeat>/, or for one option
+// <case>--<model>--<option in lower case, hyphenated>--<repeat>/, holding run.json and
 // the images at full stored size as PNG: result-1.png for a single result, or
 // piece-1.png, piece-2.png, ... plus source-sheet.png (the unsplit sheet) when
-// the run split its output. run.json has case, tool, model, repeat, seconds
+// the run split its output. An animated GIF is saved as it was stored
+// (result-1.gif), because a PNG would keep only its first frame. run.json has
+// case, tool, model, repeat, params (the tool's params as sent), seconds
 // (the time the hook took), costUsd (sum of usage.cost), requests (each
 // OpenRouter response of this run: url, model, status, usage, imageCount),
 // results ({file, width, height, role}), error (the message the app would
@@ -56,7 +76,13 @@ type EvalCase = {
 type ResultRole = "result" | "piece" | "source-sheet";
 
 type HookRun = {
-  results: { pngBase64: string; width: number; height: number; role: ResultRole }[];
+  results: {
+    base64: string;
+    extension: "png" | "gif";
+    width: number;
+    height: number;
+    role: ResultRole;
+  }[];
   requests: {
     url: string;
     model: string;
@@ -109,25 +135,30 @@ const fixtureDataUrl = (file: string) => {
 };
 
 // Runs one case through the hook, then re-encodes each stored image as PNG at
-// its own size, inside the page.
+// its own size, inside the page. A GIF keeps its own bytes, and so its frames.
 const runThroughHook = (page: Page, request: Record<string, unknown>): Promise<HookRun> =>
   page.evaluate(async (request) => {
     const run = await (window as any).__bloomModelEvalRun(request);
     const results = [];
     for (const result of run.results) {
       const blob = await (await fetch(result.dataUrl)).blob();
-      const bitmap = await createImageBitmap(blob);
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
-      const png = await canvas.convertToBlob({ type: "image/png" });
-      const bytes = new Uint8Array(await png.arrayBuffer());
+      const isGif = blob.type === "image/gif";
+      let encoded: Blob = blob;
+      if (!isGif) {
+        const bitmap = await createImageBitmap(blob);
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+        encoded = await canvas.convertToBlob({ type: "image/png" });
+      }
+      const bytes = new Uint8Array(await encoded.arrayBuffer());
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) {
         binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       }
       // width and height are the app's own measure of the stored image.
       results.push({
-        pngBase64: btoa(binary),
+        base64: btoa(binary),
+        extension: isGif ? "gif" : "png",
         width: result.width,
         height: result.height,
         role: result.role,
@@ -136,10 +167,10 @@ const runThroughHook = (page: Page, request: Record<string, unknown>): Promise<H
     return { ...run, results };
   }, request);
 
-const pngSize = (bytes: Buffer) => ({
-  width: bytes.readUInt32BE(16),
-  height: bytes.readUInt32BE(20),
-});
+const imageSize = (bytes: Buffer, extension: "png" | "gif") =>
+  extension === "gif"
+    ? { width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) }
+    : { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
 
 const cases = enabled ? loadCases() : [];
 const models = listFromEnv("MODEL_EVAL_MODELS");
@@ -163,10 +194,64 @@ if (enabled) {
   }
 }
 
-type Job = { evalCase: EvalCase; modelId: string; rep: number };
+type Job = {
+  evalCase: EvalCase;
+  modelId: string;
+  rep: number;
+  params: Record<string, string>;
+  option: string | null;
+};
 
-const runJob = async (page: Page, { evalCase, modelId, rep }: Job): Promise<string | null> => {
-  const runDir = path.join(outRoot, `${evalCase.id}--${modelId.replace(/\//g, "_")}--${rep}`);
+// The How Much to Do options, in the menu's order, from the app that the page
+// runs. The registry imports .json5 files, which only the dev server can load,
+// so the spec cannot import it itself.
+// With each, the prompt the tool sends a line drawing on that option.
+const readImproveQualityOptions = (
+  page: Page,
+): Promise<{ option: string; lineDrawingPrompt: string }[]> =>
+  page.evaluate(
+    async ({ toolId, param, kindParam }) => {
+      const registry = "/components/tools/tools-registry.ts";
+      const { TOOLS } = await import(/* @vite-ignore */ registry);
+      const tool = TOOLS.find((t: { id: string }) => t.id === toolId);
+      const options: string[] =
+        tool?.parameters.find((p: { name: string }) => p.name === param)?.options ?? [];
+      return options.map((option) => ({
+        option,
+        lineDrawingPrompt: tool.promptTemplate({ [kindParam]: "line-art", [param]: option }),
+      }));
+    },
+    {
+      toolId: IMPROVE_QUALITY_TOOL_ID,
+      param: IMPROVE_QUALITY_OPTION_PARAM,
+      kindParam: RESOLVED_IMAGE_KIND_PARAM,
+    },
+  );
+
+// The Improve Quality cases whose picture the app's pixel check calls a line
+// drawing. The page imports the check from the dev server, the same module the
+// app runs.
+const findLineDrawings = async (page: Page): Promise<Set<string>> => {
+  const found = new Set<string>();
+  for (const evalCase of cases) {
+    if (evalCase.tool !== IMPROVE_QUALITY_TOOL_ID || !evalCase.image) continue;
+    const kind = await page.evaluate(
+      async ([moduleUrl, dataUrl]) =>
+        (await import(/* @vite-ignore */ moduleUrl)).detectImageKind(dataUrl),
+      ["/lib/imageKind.ts", fixtureDataUrl(evalCase.image)],
+    );
+    if (kind === "line-art") found.add(evalCase.id);
+  }
+  return found;
+};
+
+const labelOf = (job: Job) => jobLabel(job.evalCase.id, job.modelId, job.rep, job.option);
+
+const runJob = async (
+  page: Page,
+  { evalCase, modelId, rep, params, option }: Job,
+): Promise<string | null> => {
+  const runDir = path.join(outRoot, runFolderName(evalCase.id, modelId, rep, option));
   fs.mkdirSync(runDir, { recursive: true });
   // The pictures this run is given, copied beside its results, so a review
   // shows what the run had even after the case or a fixture changes.
@@ -183,7 +268,7 @@ const runJob = async (page: Page, { evalCase, modelId, rep }: Job): Promise<stri
   });
   const request = {
     toolId: evalCase.tool,
-    params: evalCase.params ?? {},
+    params,
     targetImage: evalCase.image ? { dataUrl: fixtureDataUrl(evalCase.image) } : undefined,
     referenceImages: (evalCase.references ?? []).map((file, i) => ({
       dataUrl: fixtureDataUrl(file),
@@ -233,9 +318,9 @@ const runJob = async (page: Page, { evalCase, modelId, rep }: Job): Promise<stri
         ? "source-sheet.png"
         : result.role === "piece"
           ? `piece-${++pieceNumber}.png`
-          : `result-${++resultNumber}.png`;
-    const bytes = Buffer.from(result.pngBase64, "base64");
-    const size = pngSize(bytes);
+          : `result-${++resultNumber}.${result.extension}`;
+    const bytes = Buffer.from(result.base64, "base64");
+    const size = imageSize(bytes, result.extension);
     // The saved file must be the stored image at its own size.
     if (size.width !== result.width || size.height !== result.height) {
       problem ??= `${file} is ${size.width}x${size.height}, the stored image ${result.width}x${result.height}`;
@@ -256,6 +341,7 @@ const runJob = async (page: Page, { evalCase, modelId, rep }: Job): Promise<stri
         tool: evalCase.tool,
         model: modelId,
         repeat: rep,
+        params,
         ...(reasoningLevel && { reasoningLevel }),
         ...(quality && { quality }),
         inputs,
@@ -285,13 +371,12 @@ test.describe("model evals", () => {
   }
 
   test("runs every case on every model", async ({ page }) => {
-    const jobs: Job[] = [];
-    for (const evalCase of cases) {
-      for (const modelId of models) {
-        for (let rep = 1; rep <= repeat; rep += 1) jobs.push({ evalCase, modelId, rep });
-      }
-    }
-    test.setTimeout(Math.ceil(jobs.length / concurrency) * RUN_TIMEOUT_MS + 120_000);
+    // Long enough for every case on every model, with each Improve Quality case
+    // that runs every option counted three times; set again once the jobs are known.
+    test.setTimeout(
+      Math.ceil((cases.length * 3 * models.length * repeat) / concurrency) * RUN_TIMEOUT_MS +
+        120_000,
+    );
 
     await resetImageToolsPersistence(page, "/");
     if (models.some((modelId) => modelId !== LOCAL_DUMMY_MODEL_ID)) {
@@ -302,6 +387,28 @@ test.describe("model evals", () => {
       .poll(() => page.evaluate(() => typeof (window as any).__bloomModelEvalRun))
       .toBe("function");
 
+    const optionPrompts = await readImproveQualityOptions(page);
+    const improveQualityOptions = optionPrompts.map((o) => o.option);
+    const lineDrawingOptions = optionsWithDistinctPrompts(
+      improveQualityOptions,
+      (option) => optionPrompts.find((o) => o.option === option)!.lineDrawingPrompt,
+    );
+    if (!improveQualityOptions.length)
+      throw new Error("The app's Improve Quality tool has no How Much to Do options");
+    const lineDrawings = await findLineDrawings(page);
+    const jobs: Job[] = [];
+    for (const evalCase of cases) {
+      const options = lineDrawings.has(evalCase.id) ? lineDrawingOptions : improveQualityOptions;
+      for (const { params, option } of runsOfCase(evalCase, options)) {
+        for (const modelId of models) {
+          for (let rep = 1; rep <= repeat; rep += 1)
+            jobs.push({ evalCase, modelId, rep, params, option });
+        }
+      }
+    }
+    for (const job of jobs) console.log(`queued  ${labelOf(job)}`);
+    test.setTimeout(Math.ceil(jobs.length / concurrency) * RUN_TIMEOUT_MS + 120_000);
+
     // A pool: each lane takes the next job until none are left, so one slow or
     // failing case holds up only its own lane.
     const failures: string[] = [];
@@ -309,7 +416,7 @@ test.describe("model evals", () => {
     const lane = async () => {
       while (next < jobs.length) {
         const job = jobs[next++];
-        const label = `${job.evalCase.id} | ${job.modelId} | ${job.rep}`;
+        const label = labelOf(job);
         // The case manager's Run tab reads these lines to show what is in flight.
         console.log(`started  ${label}`);
         const problem = await runJob(page, job);

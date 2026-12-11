@@ -6,7 +6,14 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import type { EvalCase } from "../shared/caseModel.ts";
-import { runFolderName, type CostHistory, type JobProgress } from "../shared/runModel.ts";
+import {
+  jobLabel,
+  parseJobLabel,
+  runFolderName,
+  type CostHistory,
+  type JobProgress,
+  type ReportRun,
+} from "../shared/runModel.ts";
 import { HttpError, readJsonIfPresent, writeFileAtomic } from "./files.ts";
 
 /** Run folders are looked for in these folders under %TEMP%, by name. */
@@ -142,7 +149,7 @@ export const readCaseHistory = (caseId: string) =>
     ];
   });
 
-/** One case's results across every run folder, as the Review tab lists cases. */
+/** One case's results across every run folder, as the Cases tab lists them. */
 export interface CaseReviewSummary {
   caseId: string;
   /** How many results the case has, in every run folder. */
@@ -187,6 +194,110 @@ export const readReviewSummary = (): CaseReviewSummary[] => {
   }
   return [...byCase.values()];
 };
+
+/** What scores.json records about one run, as far as the Models by tool report reads it. */
+export interface ScoreRecord {
+  passed?: boolean;
+  judge?: number;
+  judgeBy?: string;
+  verdictBy?: string;
+  scorerJudge?: number | null;
+  checksPassed?: boolean;
+  judgeThreshold?: number | null;
+  judgeAsked?: boolean;
+  judgeRequest?: unknown;
+}
+
+/**
+ * A run's judge score and the scorer's verdict, with the developer's current
+ * rating in place of the judge's score where there is one: the verdict is that
+ * every check passed and the score reaches the tool's threshold. A verdict the
+ * developer set comes from ratings.json and is applied after this. A run
+ * awaits a score when the scorer has not scored it, or when its case asks for
+ * a judge and it has neither the judge's score nor a rating.
+ *
+ * scores.json holds only the scorer's findings, with checksPassed. Score files
+ * already on disk may instead have the rating merged in: those with
+ * checksPassed keep the judge's own score in scorerJudge, and those without it
+ * mark a rated score and a verdict as the developer's (judgeBy, verdictBy).
+ */
+export const scorerOwnResult = (
+  score: ScoreRecord | undefined,
+  rating: number | null = null,
+): { scorerPassed: boolean | null; judge: number | null; awaitingScore: boolean } => {
+  if (score && typeof score.checksPassed === "boolean") {
+    const own = "scorerJudge" in score ? score.scorerJudge : score.judge;
+    const judge = typeof own === "number" ? own : null;
+    const value = rating ?? judge;
+    const reaches = score.judgeThreshold == null || value === null || value >= score.judgeThreshold;
+    return {
+      scorerPassed: score.checksPassed && reaches,
+      judge,
+      awaitingScore: score.judgeAsked === true && value === null,
+    };
+  }
+  if (!score) return { scorerPassed: null, judge: null, awaitingScore: true };
+  return {
+    scorerPassed:
+      typeof score.passed === "boolean" && score.verdictBy !== "human" ? score.passed : null,
+    judge: typeof score.judge === "number" && score.judgeBy !== "human" ? score.judge : null,
+    awaitingScore:
+      Boolean(score.judgeRequest) && typeof score.judge !== "number" && rating === null,
+  };
+};
+
+/**
+ * Every run in every run folder, with its scores and ratings, for the Models by
+ * tool report: only runs of a case in scorableCases (the cases in the repo's
+ * cases.json that are not disabled, which are the cases the scorer scores), so
+ * the report compares models on the same cases that the scorer does.
+ */
+export const readReportRuns = (scorableCases: ReadonlySet<string>): ReportRun[] =>
+  listRuns().flatMap((summary) => {
+    const detail = readRunDetail(summary.id);
+    const scores =
+      (
+        detail.scores as {
+          scores?: ({ folder: string } & ScoreRecord)[];
+        } | null
+      )?.scores ?? [];
+    const ratings = detail.ratings as Record<
+      string,
+      { rating?: number | null; verdict?: string | null } | undefined
+    >;
+    return detail.runs.flatMap(({ folder, run }) => {
+      if (!run) return [];
+      const r = run as {
+        case?: string;
+        tool?: string;
+        model?: string;
+        costUsd?: number;
+        seconds?: number;
+        error?: string | null;
+        results?: unknown[];
+      };
+      const caseId = r.case ?? folder.split("--")[0];
+      if (!r.tool || !r.model || !scorableCases.has(caseId)) return [];
+      const score = scores.find((s) => s.folder === folder);
+      const rating = ratings[folder];
+      const ratingValue = typeof rating?.rating === "number" ? rating.rating : null;
+      return [
+        {
+          runId: summary.id,
+          folder,
+          case: caseId,
+          tool: r.tool,
+          model: r.model,
+          costUsd: typeof r.costUsd === "number" ? r.costUsd : null,
+          seconds: typeof r.seconds === "number" ? r.seconds : null,
+          error: r.error ?? (r.results?.length ? null : "no picture came back"),
+          ...scorerOwnResult(score, ratingValue),
+          rating: ratingValue,
+          verdict: rating?.verdict === "pass" || rating?.verdict === "fail" ? rating.verdict : null,
+        },
+      ];
+    });
+  });
 
 // ------------------------------------------------------------------ cost history
 
@@ -278,6 +389,8 @@ export interface StartRunOptions {
   models: string[];
   repeats: number;
   concurrency: number;
+  /** How many runs the page expects; cases x models x repeats when not given. */
+  expected?: number;
   caseSnapshot: EvalCase[];
 }
 
@@ -288,6 +401,7 @@ export interface StartRunOptions {
  */
 export const startRun = (options: StartRunOptions): string => {
   const { repoRoot, cases, models, repeats, concurrency, caseSnapshot } = options;
+  const atLeast = cases.length * models.length * repeats;
   if (!cases.length) throw new HttpError(400, "Choose at least one case.");
   if (!models.length) throw new HttpError(400, "Choose at least one model.");
   if (!Number.isInteger(repeats) || repeats < 1 || repeats > 10)
@@ -309,7 +423,10 @@ export const startRun = (options: StartRunOptions): string => {
     models,
     repeats,
     concurrency,
-    expected: cases.length * models.length * repeats,
+    expected:
+      Number.isInteger(options.expected) && options.expected! >= atLeast
+        ? options.expected!
+        : atLeast,
     startedAt: new Date().toISOString(),
     command,
     log,
@@ -391,9 +508,11 @@ const readWholeLog = (file: string | null) => {
 };
 
 /**
- * What each case/model/repeat of a run is doing. The spec prints
- * "started  <case> | <model> | <n>" as it starts one, and writes run.json
- * when it finishes it.
+ * What each run of a run folder is doing. The spec prints "queued  <label>"
+ * for every run before it starts any, "started  <label>" as it starts one
+ * (jobLabel), and writes run.json when it finishes one. Until the queued lines
+ * appear, the list is every case on every model for every repeat, from the
+ * request, since only the spec knows which cases run once per option.
  */
 export const readJobs = (
   dir: string,
@@ -402,38 +521,50 @@ export const readJobs = (
 ): JobProgress[] => {
   if (!request) return [];
   const started = new Set([...log.matchAll(/^started {2}(.+)$/gm)].map((m) => m[1].trim()));
-  const jobs: JobProgress[] = [];
-  for (const caseId of request.cases)
-    for (const model of request.models)
-      for (let repeat = 1; repeat <= request.repeats; repeat += 1) {
-        const job: JobProgress = {
-          case: caseId,
-          model,
-          repeat,
-          state: started.has(`${caseId} | ${model} | ${repeat}`) ? "running" : "waiting",
-          seconds: null,
-          costUsd: null,
-          error: null,
-        };
-        try {
-          const run = readJsonIfPresent<{
-            seconds?: number;
-            costUsd?: number;
-            error?: string | null;
-            results?: unknown[];
-          }>(path.join(dir, runFolderName(caseId, model, repeat), "run.json"));
-          if (run) {
-            job.seconds = typeof run.seconds === "number" ? run.seconds : null;
-            job.costUsd = typeof run.costUsd === "number" ? run.costUsd : null;
-            job.error = run.error ?? (run.results?.length ? null : "no image came back");
-            job.state = job.error ? "failed" : "ok";
-          }
-        } catch {
-          // Being written; the next poll reads it.
-        }
-        jobs.push(job);
+  const queued = [...log.matchAll(/^queued {2}(.+)$/gm)]
+    .map((m) => parseJobLabel(m[1]))
+    .filter((j) => j !== null);
+  const planned = queued.length
+    ? queued
+    : request.cases.flatMap((caseId) =>
+        request.models.flatMap((model) =>
+          Array.from({ length: request.repeats }, (_, i) => ({
+            caseId,
+            model,
+            option: null as string | null,
+            repeat: i + 1,
+          })),
+        ),
+      );
+  return planned.map(({ caseId, model, option, repeat }) => {
+    const job: JobProgress = {
+      case: caseId,
+      model,
+      option,
+      repeat,
+      state: started.has(jobLabel(caseId, model, repeat, option)) ? "running" : "waiting",
+      seconds: null,
+      costUsd: null,
+      error: null,
+    };
+    try {
+      const run = readJsonIfPresent<{
+        seconds?: number;
+        costUsd?: number;
+        error?: string | null;
+        results?: unknown[];
+      }>(path.join(dir, runFolderName(caseId, model, repeat, option), "run.json"));
+      if (run) {
+        job.seconds = typeof run.seconds === "number" ? run.seconds : null;
+        job.costUsd = typeof run.costUsd === "number" ? run.costUsd : null;
+        job.error = run.error ?? (run.results?.length ? null : "no image came back");
+        job.state = job.error ? "failed" : "ok";
       }
-  return jobs;
+    } catch {
+      // Being written; the next poll reads it.
+    }
+    return job;
+  });
 };
 
 export const readProgress = (runId: string) => {
@@ -453,16 +584,18 @@ export const readProgress = (runId: string) => {
   const run = processState(`run:${runId}`, request?.log ?? null);
   const log = readWholeLog(run.log);
   const scoreLog = `${dir}-score.log`;
+  const jobs = readJobs(dir, request, log);
   return {
     id: runId,
-    expected: request?.expected ?? null,
+    // The spec's queued lines count the runs of each option; the request does not.
+    expected: /^queued {2}/m.test(log) ? jobs.length : (request?.expected ?? null),
     startedAt: request?.startedAt ?? null,
     done,
     errored,
     hasScores: fs.existsSync(path.join(dir, "scores.json")),
     // Playwright prints "Running 1 test" once its copy of the app is serving.
     appStarted: /^Running \d+ tests?/m.test(log),
-    jobs: readJobs(dir, request, log),
+    jobs,
     run,
     score: processState(`score:${runId}`, fs.existsSync(scoreLog) ? scoreLog : null),
   };

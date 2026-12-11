@@ -18,8 +18,10 @@ import {
 } from "@mui/material";
 import { MODEL_CATALOG } from "../../../../lib/modelsCatalog";
 import { LOCAL_DUMMY_MODEL_ID } from "../../../../lib/localModels";
-import { CATEGORIES, CATEGORY_TITLES, type EvalCase } from "../shared/caseModel";
-import { estimateCost, type CostHistory, type JobProgress } from "../shared/runModel";
+import { TOOLS } from "../../../../components/tools/tools-registry";
+import { caseTitle, groupCasesByTool, type EvalCase } from "../shared/caseModel";
+import { estimateCost, runsOfCase, type CostHistory, type JobProgress } from "../shared/runModel";
+import { optionsToRun, useLineDrawings } from "./lineDrawings";
 import { api, type Progress, type RunSummary } from "./api";
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 3 : 2)}`;
@@ -183,7 +185,7 @@ export const RunProgress = ({
         >
           <tbody>
             {progress.jobs.map((job) => (
-              <tr key={`${job.case}|${job.model}|${job.repeat}`}>
+              <tr key={`${job.case}|${job.model}|${job.option ?? ""}|${job.repeat}`}>
                 <Box
                   component="td"
                   sx={{ color: JOB_STATE_COLOR[job.state], whiteSpace: "nowrap" }}
@@ -191,10 +193,11 @@ export const RunProgress = ({
                   {JOB_STATE_TEXT[job.state]}
                 </Box>
                 <td>{job.case}</td>
+                <td>{job.option ?? ""}</td>
                 <td>{modelName(job.model)}</td>
                 <td>{progress.jobs.some((j) => j.repeat > 1) ? `#${job.repeat}` : ""}</td>
-                <td>{job.seconds !== null ? `${Math.round(job.seconds)}s` : ""}</td>
-                <td>{job.costUsd !== null ? usd(job.costUsd) : ""}</td>
+                <td>{job.seconds != null ? `${Math.round(job.seconds)}s` : ""}</td>
+                <td>{job.costUsd != null ? usd(job.costUsd) : ""}</td>
                 <Box component="td" sx={{ color: "error.main" }}>
                   {job.error ?? ""}
                 </Box>
@@ -263,12 +266,13 @@ export const RunProgress = ({
 
 export const RunsTab = ({
   cases,
-  dirty,
+  flushSaves,
   isRepoFile,
   onReview,
 }: {
   cases: EvalCase[];
-  dirty: boolean;
+  /** Saves any case edit still waiting; resolves to whether cases.json holds every edit. */
+  flushSaves: () => Promise<boolean>;
   isRepoFile: boolean;
   onReview: (run: string) => void;
 }) => {
@@ -316,12 +320,24 @@ export const RunsTab = ({
   }, []);
   useEffect(refresh, [refresh]);
 
+  const lineDrawings = useLineDrawings(cases);
   const estimate = useMemo(
     () =>
       history
-        ? estimateCost(chosenCases, chosenModels, repeats, history, [LOCAL_DUMMY_MODEL_ID])
+        ? estimateCost(
+            chosenCases,
+            chosenModels,
+            repeats,
+            history,
+            [LOCAL_DUMMY_MODEL_ID],
+            (id) =>
+              runsOfCase(
+                cases.find((c) => c.id === id) ?? { tool: "" },
+                optionsToRun(id, lineDrawings),
+              ).length,
+          )
         : null,
-    [history, chosenCases, chosenModels, repeats],
+    [history, chosenCases, chosenModels, repeats, cases, lineDrawings],
   );
   const toggle = (list: string[], id: string) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -330,11 +346,17 @@ export const RunsTab = ({
     setConfirm(false);
     setError(null);
     try {
+      // The run reads cases.json from disk.
+      if (!(await flushSaves())) {
+        setError("A case edit could not be saved to cases.json; the Cases tab says why.");
+        return;
+      }
       const { runId } = await api.startRun({
         cases: chosenCases,
         models: chosenModels,
         repeats,
         concurrency,
+        expected: estimate?.runCount,
       });
       setShown((s) => [runId, ...s.filter((x) => x !== runId)]);
       setJustStarted(runId);
@@ -353,16 +375,18 @@ export const RunsTab = ({
           ? "no limit set"
           : `${usd(credit.limitRemaining)} left`;
 
-  const blocker = dirty
-    ? "Save your case edits first: the run reads cases.json from disk."
-    : !chosenCases.length
-      ? "Choose at least one case."
-      : !chosenModels.length
-        ? "Choose at least one model."
-        : null;
+  const blocker = !chosenCases.length
+    ? "Choose at least one case."
+    : !chosenModels.length
+      ? "Choose at least one model."
+      : null;
 
   return (
     <Box sx={{ height: "100%", overflowY: "auto", p: 3 }}>
+      <Alert severity="info" sx={{ mb: 2, maxWidth: "90ch" }}>
+        This page might never be used. Normally, Claude does the runs, or you run a particular case
+        from its page in the Cases tab.
+      </Alert>
       <Box
         sx={{
           display: "grid",
@@ -389,40 +413,58 @@ export const RunsTab = ({
               tests/model-evals/cases.json.
             </Alert>
           )}
-          {CATEGORIES.map((category) => (
-            <Box key={category} sx={{ mb: 1 }}>
-              <Typography variant="overline" color="text.secondary">
-                {CATEGORY_TITLES[category]}
-              </Typography>
-              {cases
-                .filter((c) => c.category === category)
-                .map((c) => (
-                  <FormControlLabel
-                    key={c.id}
-                    sx={{ display: "flex" }}
-                    disabled={c.disabled === true}
-                    control={
-                      <Checkbox
-                        size="small"
-                        checked={chosenCases.includes(c.id)}
-                        onChange={() => setChosenCases(toggle(chosenCases, c.id))}
-                        inputProps={{ "aria-label": c.id }}
-                      />
-                    }
-                    label={
-                      <span>
-                        {c.id}
-                        {c.disabled ? " (disabled)" : ""}
-                        <Typography component="span" variant="caption" color="text.secondary">
-                          {"  "}
-                          {c.tool}
-                        </Typography>
-                      </span>
-                    }
+          {(() => {
+            const grouped = groupCasesByTool(cases, TOOLS);
+            const checkbox = (c: EvalCase, toolTitle: string) => (
+              <FormControlLabel
+                key={c.id}
+                sx={{ display: "flex" }}
+                disabled={c.disabled === true}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={chosenCases.includes(c.id)}
+                    onChange={() => setChosenCases(toggle(chosenCases, c.id))}
+                    inputProps={{ "aria-label": c.id }}
                   />
-                ))}
-            </Box>
-          ))}
+                }
+                label={
+                  <span>
+                    {caseTitle(c, toolTitle)}
+                    {c.disabled ? " (disabled)" : ""}
+                    <Typography component="span" variant="caption" color="text.secondary">
+                      {"  "}
+                      {c.id}
+                    </Typography>
+                  </span>
+                }
+              />
+            );
+            return (
+              <>
+                {grouped.sections.flatMap(({ section, title, tools }) =>
+                  tools
+                    .filter((t) => t.cases.length)
+                    .map(({ tool, cases: indexes }) => (
+                      <Box key={`${section}-${tool.id}`} sx={{ mb: 1 }}>
+                        <Typography variant="overline" color="text.secondary">
+                          {title ? `${title} · ${tool.title}` : tool.title}
+                        </Typography>
+                        {indexes.map((i) => checkbox(cases[i], tool.title))}
+                      </Box>
+                    )),
+                )}
+                {grouped.unknownTool.length > 0 && (
+                  <Box sx={{ mb: 1 }}>
+                    <Typography variant="overline" color="text.secondary">
+                      Tool not in the app
+                    </Typography>
+                    {grouped.unknownTool.map((i) => checkbox(cases[i], cases[i].tool))}
+                  </Box>
+                )}
+              </>
+            );
+          })()}
         </Box>
         <Box>
           <Typography variant="h6" sx={{ fontSize: 16 }}>

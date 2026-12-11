@@ -38,8 +38,18 @@
   `books/beautiful-day/cast-sheet.jpg` was made from pages 7, 8 and 12 by Extract Cast of
   Characters on Nano Banana 3 on 2026-12-09, and `localized-cast-sheet.jpg` from it by Change
   Ethnicity on Nano Banana 3, with every person except the boy in the hat made South Asian.
+- `books/diet/*.png`: five pictures from "Diet and Related Diseases" (Amharic) on Bloom Library
+  (https://bloomlibrary.org/book/UNxQHnWFHM), © 2022 WA (UK), CC BY 4.0, which credits "Where There
+  is no Doctor" and the National Institute of Public Health of Abidjan for its information. Their
+  transparent backgrounds were made white.
 - `text/handwashing.jpg`: generated with Nano Banana 3 on 2026-12-09 for these evals. The
   `text/poster-*.jpg` posters are made from it by `make_text_fixtures.mjs`.
+- `text/cover-en.jpg`: made by `make_text_fixtures.mjs` from `refs/storybook-warm-1024.jpg`, with
+  a title in Bauhaus 93 and a made-up credit line.
 - `cast/*.jpg`: generated with Nano Banana 3 on 2026-12-09 for these evals. The black, white and
   orange tabby cats, the elephant and the mouse were each drawn from a text prompt alone;
   `cast/cats-on-rug.jpg` was drawn from the black and white cats.
+- `books/machu-picchu/*.jpg`: four photos from "Мачу-Пикчу" (Kyrgyz) on Bloom Library
+  (https://bloomlibrary.org/book/5qmMq8mSeX), © 2021, licensed CC BY 4.0. Each `-truth.jpg` is
+  the photo at 1600 pixels; the file without `-truth` is the same photo shrunk to 400 pixels and
+  saved as a low-quality JPEG.

@@ -1,7 +1,14 @@
 // The page's calls to the middleware in ../server/plugin.ts.
 
 import type { EvalCase, Problem } from "../shared/caseModel";
-import type { CostHistory, JobProgress, Rating, Ratings } from "../shared/runModel";
+import type {
+  CostHistory,
+  JobProgress,
+  Rating,
+  Ratings,
+  ReportRun,
+  TextLocation,
+} from "../shared/runModel";
 
 export class ApiError extends Error {
   constructor(
@@ -64,8 +71,16 @@ export interface RunSummary {
 export interface RunJson {
   case: string;
   tool: string;
+  /** A model id, or for an experiment that varies something else (a prompt), its label. */
   model: string;
   repeat: number;
+  /** The tool's params as the spec sent them (absent in runs from before 2026-12-10). */
+  params?: Record<string, string>;
+  /** The reasoning level and quality the run asked for, when it asked for one. */
+  reasoningLevel?: string;
+  quality?: string;
+  /** The model ids the app stored on the results. */
+  modelRecorded?: string[];
   /** The pictures the run was given, copied into its folder (absent in runs from before 2026-12-09). */
   inputs?: { file: string; label: string; fixture: string }[];
   seconds?: number;
@@ -89,10 +104,17 @@ export interface RunJson {
   }[];
 }
 
+/**
+ * One failed check in scores.json: the scorer's check name, its message and
+ * any text the check looked for (failure() in score_model_evals.py), or in a
+ * score from before the scorer named its checks, the message alone.
+ */
+export type ScorerFailure = string | { check: string; message: string; text?: string };
+
 export interface Score {
   folder: string;
   passed?: boolean;
-  failures?: string[];
+  failures?: ScorerFailure[];
   judge?: number;
   judgeProblems?: string;
   [key: string]: unknown;
@@ -170,9 +192,25 @@ export const api = {
     }>("GET", "credit"),
   getCostHistory: () => call<CostHistory>("GET", "cost-history"),
   listRuns: () => call<{ runs: RunSummary[]; active: string[] }>("GET", "runs"),
-  startRun: (body: { cases: string[]; models: string[]; repeats: number; concurrency: number }) =>
-    call<{ runId: string }>("POST", "runs", body),
+  startRun: (body: {
+    cases: string[];
+    models: string[];
+    repeats: number;
+    concurrency: number;
+    /** How many runs that makes, counting each How Much to Do option (runsOfCase). */
+    expected?: number;
+  }) => call<{ runId: string }>("POST", "runs", body),
   getRun: (run: string) => call<RunDetail>("GET", `run?${q({ run })}`),
+  getReportRuns: () => call<{ runs: ReportRun[] }>("GET", "report/runs"),
+  /** Where a result draws each of `texts` (server/textLocate.ts). */
+  locateTexts: (run: string, folder: string, texts: string[]) =>
+    call<{ locations: TextLocation[] }>("POST", `run/text-locations?${q({ run })}`, {
+      folder,
+      texts,
+    }),
+  /** Makes `model` the tool's default in components/tools/tools-registry.ts. */
+  setToolDefault: (body: { tool: string; model: string; recommended: string[] }) =>
+    call<{ recommendedModelIds: string[] }>("PUT", "tool/default", body),
   getReviewSummary: () => call<{ cases: CaseReviewSummary[] }>("GET", "review/summary"),
   getCaseHistory: (caseId: string) =>
     call<{ runs: CaseRunFolder[] }>("GET", `case/history?${q({ case: caseId })}`),

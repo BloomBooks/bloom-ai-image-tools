@@ -4,7 +4,7 @@ import {
   resetImageToolsPersistence,
   setOpenRouterApiKey,
 } from "./playwright_helpers";
-import { selectTool } from "./screenshots/screenshotHelpers";
+import { selectTool, useDummyModel } from "./screenshots/screenshotHelpers";
 
 const referenceFixture = "tests/fixtures/ref.svg";
 
@@ -139,4 +139,55 @@ test.describe("state persistence", () => {
     );
     expect(promptHeight).toBeGreaterThanOrEqual(105);
   });
+
+  // Typing commits each field's value to the workspace in a transition. An update
+  // that lands while that transition is pending must not start a render loop: the
+  // loop keeps the workspace from saving, and a reload then loses the run's result.
+  const typedFieldCases = [
+    {
+      toolId: "change_text",
+      fields: [
+        { name: "match", text: "Once upon a time" },
+        { name: "replace", text: "In a galaxy far away" },
+      ],
+    },
+    { toolId: "ethnicity", fields: [{ name: "character", text: "the boy with the kite" }] },
+  ];
+  for (const { toolId, fields } of typedFieldCases) {
+    test(`keeps the result of ${toolId} in history after typing in its fields`, async ({
+      page,
+    }) => {
+      test.setTimeout(30_000);
+
+      await page.getByTestId("target-upload-input").setInputFiles(referenceFixture);
+      await selectTool(page, toolId);
+      await useDummyModel(page, toolId, 100);
+
+      const historyCards = page
+        .getByTestId("thumbnail-strip-history")
+        .first()
+        .getByTestId("history-card");
+      await expect(historyCards).toHaveCount(1);
+
+      // Type as a person does, a key at a time, and leave each field at once,
+      // so a field's commit can still be pending when the next update comes.
+      for (const field of fields) {
+        const input = page.getByTestId(`input-${field.name}`);
+        await input.pressSequentially(field.text);
+        await input.press("Tab");
+      }
+      await page
+        .locator(`[data-tool-id="${toolId}"]`)
+        .getByRole("button", { name: "Go", exact: true })
+        .click();
+      await expect(historyCards).toHaveCount(2, { timeout: 15_000 });
+
+      // Give the debounced persistence writer time to save the new result.
+      await page.waitForTimeout(2200);
+      await page.reload();
+
+      // Restoring the history from IndexedDB can be slow on CI.
+      await expect(historyCards).toHaveCount(2, { timeout: 15_000 });
+    });
+  }
 });

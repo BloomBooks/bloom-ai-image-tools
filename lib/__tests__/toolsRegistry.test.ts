@@ -242,13 +242,14 @@ describe("ethnicity tool prompt", () => {
       expect(prompt({ resolvedImageKind: "other", changeAmount: "constructor" })).toBe(cleanUp);
     });
 
-    it("gives a line drawing the same prompt whatever the setting says", () => {
-      const prompts = ["Just sharpen", "Sharpen and clean up", "Recreate"].map((choice) =>
-        prompt({ resolvedImageKind: "line-art", changeAmount: choice }),
+    it("gives a line drawing the line-drawing prompt, except on Just sharpen", () => {
+      const [sharpen, cleanUp, recreate] = ["Just sharpen", "Sharpen and clean up", "Recreate"].map(
+        (choice) => prompt({ resolvedImageKind: "line-art", changeAmount: choice }),
       );
-      expect(prompts[0]).toContain("Restore this drawing to the condition it was in");
-      expect(prompts[0]).toContain(PRESERVE);
-      expect(new Set(prompts).size).toBe(1);
+      expect(cleanUp).toContain("Restore this drawing to the condition it was in");
+      expect(cleanUp).toContain(PRESERVE);
+      expect(recreate).toBe(cleanUp);
+      expect(sharpen).toBe(prompt({ resolvedImageKind: "other", changeAmount: "Just sharpen" }));
     });
 
     it("leaves the must-stay-exactly sentence off Recreate only", () => {

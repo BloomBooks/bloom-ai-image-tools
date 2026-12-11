@@ -11,7 +11,7 @@
 //   ANIMATION_DESC   animation description (same text a user would type)
 //   OUT_DIR          output directory (default: tests/experiments/gif-out)
 //   RUN_NAME         subdirectory label for this run (default: timestamp)
-//   MODEL            default: google/gemini-nano-banana-2.1 (the app default)
+//   MODEL            default: google/gemini-nano-banana-3
 //   FRAME_COUNT      default: 8
 //   PROMPT_FILE      optional: read the full prompt from a file instead of
 //                    building it from lib/gifAnimationPrompt.ts (for trying
@@ -43,7 +43,7 @@ const RESLICE = process.env.RESLICE === "1" || Boolean(SHEET);
 const KEY = process.env.OPENROUTER_KEY;
 const INPUT = process.env.INPUT_IMAGE && path.resolve(process.env.INPUT_IMAGE);
 const DESC = process.env.ANIMATION_DESC || "";
-const MODEL = process.env.MODEL || "google/gemini-nano-banana-2.1";
+const MODEL = process.env.MODEL || "google/gemini-nano-banana-3";
 const FRAME_COUNT = Number(process.env.FRAME_COUNT || 12);
 const OUT_ROOT = path.resolve(process.env.OUT_DIR || path.join(here, "gif-out"));
 const RUN_NAME =
@@ -92,8 +92,8 @@ const { buildGifAnimationSheetPrompt } = await bundle(
   promptModulePath,
 );
 
-// ENDING: "loop" (default) or "one-way". MAGENTA=0 opts out of the magenta
-// frame boxes (the app default) back to the invisible-grid prompt.
+// ENDING: "loop" (default) or "one-way". MAGENTA=0 drops the magenta frame
+// boxes and uses the invisible-grid prompt instead.
 const MAGENTA = process.env.MAGENTA !== "0";
 let prompt = process.env.PROMPT_FILE
   ? readFileSync(path.resolve(process.env.PROMPT_FILE), "utf8").trim()

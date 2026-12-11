@@ -66,6 +66,20 @@
     sampleImageUrl: "art-styles/high-contrast-block.png",
   },
   {
+    // For a colored book that will be printed on an ordinary black-and-white
+    // office printer or photocopier. Line art reproduces cleanly there; grey
+    // tones, gradients and washes come out muddy or drop out, and large solid
+    // black areas band, smear and use up toner. So tone is carried by hatching
+    // and stippling, and darker skin keeps its tone through light hatching
+    // rather than turning white as it would on a coloring page.
+    id: "print-black-and-white",
+    name: "Black & White for Printing",
+    promptDetail: "Black-and-white technical-pen illustration, like the line drawings in a printed newspaper, made to print cleanly on an ordinary office printer or photocopier. Every mark is solid black ink on white paper, so the picture would look the same printed in pure black and white: no grey tones, no pencil or charcoal shading, no gradients, no washes, no soft shadows and no color. Draw every figure, object and edge with a clear black outline, bold enough to survive photocopying, with no hairlines. Show where the original was dark only with hatching, cross-hatching or stippling made of distinct, separate black lines or dots. Darker skin is never smooth grey: render it as even stippling dots, so that each person keeps their skin tone. Give dark hair and dark clothing denser hatching or small solid black areas. Keep most of the picture white, avoid large solid black areas, and reduce busy background texture to a few simple lines. Keep any lettering crisp, solid black and unchanged.",
+    description: "Black ink on white paper, with hatching for shading and skin tone, so that a colored picture prints cleanly on an ordinary black-and-white printer or photocopier.",
+    categories: ["Black & White", "Line Art"],
+    sampleImageUrl: "art-styles/print-black-and-white.png",
+  },
+  {
     id: "crayon-scribble",
     name: "Crayon & Childlike Scribble",
     promptDetail: "Childlike crayon drawing, wax crayon texture, scribbly lines, white paper background, naive perspective, primary colors, messy but charming, simple stick-figure anatomy, imagination-focused.",

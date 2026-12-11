@@ -1,27 +1,12 @@
 import { test, expect } from "@playwright/test";
-import path from "path";
-import { fileURLToPath } from "url";
-import { resetImageToolsPersistence, uploadImageToTarget } from "./playwright_helpers";
+import { resetImageToolsPersistence } from "./playwright_helpers";
 
-// The Improve Quality tool on the Bloom host harness: the detector
-// (lib/imageKind.ts) sets its Image Kind choice from the target image, and a
-// choice the user makes stands.
+// The Improve Quality tool's How Much to Do menu: each option shows its
+// tooltip, taken from the registry's optionDetails through toolStrings.
 const HARNESS_ROUTE = "/?mode=bloom-harness";
-
-const currentDir = path.dirname(fileURLToPath(import.meta.url));
-const LINE_ART_PATH = path.resolve(currentDir, "..", "assets", "art-styles", "clean-line-art.png");
-const PAINTING_PATH = path.resolve(
-  currentDir,
-  "..",
-  "assets",
-  "art-styles",
-  "watercolor-dream.png",
-);
 
 const card = (page: import("@playwright/test").Page) =>
   page.locator('[data-tool-id="improve_quality"]');
-const kindSelect = (page: import("@playwright/test").Page) =>
-  card(page).locator('div:has(> input[data-testid="input-imageKind"])').getByRole("combobox");
 
 test.describe("improve quality tool", () => {
   test.beforeEach(async ({ page }) => {
@@ -30,45 +15,49 @@ test.describe("improve quality tool", () => {
     await expect(page.getByTestId("thumbnail-strip-bookImages")).toBeVisible();
   });
 
-  test("picks the kind from the picture, and keeps the user's own pick", async ({ page }) => {
+  test("shows each How Much to Do option's tooltip in the menu", async ({ page }) => {
     test.setTimeout(30_000);
     await page.getByRole("button", { name: /Enhance/i }).click();
     await page.getByText("Improve Quality", { exact: true }).click();
 
-    await uploadImageToTarget(page, LINE_ART_PATH);
-    await expect(kindSelect(page)).toHaveText("Line Drawing");
+    const amount = card(page)
+      .locator('div:has(> input[data-testid="input-changeAmount"])')
+      .getByRole("combobox");
+    await expect(amount).toHaveText("Sharpen and clean up");
 
-    await uploadImageToTarget(page, PAINTING_PATH);
-    await expect(kindSelect(page)).toHaveText("Illustration");
+    await amount.click();
+    // Each option's accessible name is its label; the tooltip only describes it.
+    await expect(page.getByRole("option", { name: "Recreate", exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "Recreate" }).hover();
+    await expect(
+      page.getByRole("tooltip").filter({ hasText: "Makes the picture again" }),
+    ).toBeVisible();
 
-    // The user's own choice stands for this image.
-    await kindSelect(page).click();
-    await page.getByRole("option", { name: "Photo" }).click();
-    await expect(kindSelect(page)).toHaveText("Photo");
-    // The detector's line under the control is gone with the automatic option.
-    await expect(card(page).getByText(/Looks like/)).toHaveCount(0);
+    await page.getByRole("option", { name: "Just sharpen" }).hover();
+    // The previous tooltip may still be fading out, so find this one by its text.
+    await expect(
+      page.getByRole("tooltip").filter({ hasText: "changes nothing else" }),
+    ).toBeVisible();
   });
-
-  // Harness book images: 1 and 2 are colour illustrations, 4 is a black-and-white
-  // line drawing.
-  test("takes the kind from the ticked images, and keeps the user's own pick", async ({ page }) => {
+  test("shows an option's tooltip when the arrow keys move to it", async ({ page }) => {
     test.setTimeout(30_000);
     await page.getByRole("button", { name: /Enhance/i }).click();
     await page.getByText("Improve Quality", { exact: true }).click();
 
-    await page.getByTestId("batch-tick-book-image-4").click();
-    await expect(kindSelect(page)).toHaveText("Line Drawing");
-
-    // One drawing and one illustration: a tie goes to Illustration.
-    await page.getByTestId("batch-tick-book-image-1").click();
-    await expect(kindSelect(page)).toHaveText("Illustration");
-
-    // The user's own pick stands as more images are ticked.
-    await kindSelect(page).click();
-    await page.getByRole("option", { name: "Photo" }).click();
-    await expect(kindSelect(page)).toHaveText("Photo");
-    await page.getByTestId("batch-tick-book-image-2").click();
-    await expect(page.getByRole("button", { name: "Go (3 Images)", exact: true })).toBeVisible();
-    await expect(kindSelect(page)).toHaveText("Photo");
+    const amount = card(page)
+      .locator('div:has(> input[data-testid="input-changeAmount"])')
+      .getByRole("combobox");
+    await amount.click();
+    // The menu opens with focus on the chosen option, Sharpen and clean up;
+    // one step down is Recreate.
+    await expect(page.getByRole("option", { name: "Sharpen and clean up" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Recreate", exact: true })).toBeFocused();
+    await expect(
+      page.getByRole("tooltip").filter({ hasText: "Makes the picture again" }),
+    ).toBeVisible();
+    // The closed field shows only the chosen option's label.
+    await page.keyboard.press("Enter");
+    await expect(amount).toHaveText("Recreate");
   });
 });

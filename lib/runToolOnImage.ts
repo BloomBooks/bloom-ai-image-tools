@@ -41,14 +41,7 @@ import {
   type UpscaleHostTarget,
 } from "./upscale";
 import { cropLetterboxedResult } from "./letterboxCrop";
-import {
-  detectImageKind,
-  IMAGE_KIND_FROM_USER_PARAM,
-  IMAGE_KIND_PARAM,
-  pickedImageKind,
-  resolveImageKind,
-  RESOLVED_IMAGE_KIND_PARAM,
-} from "./imageKind";
+import { detectImageKind, RESOLVED_IMAGE_KIND_PARAM } from "./imageKind";
 import { findSizeParam } from "./slotTarget";
 import {
   createPromptDurationKey,
@@ -216,19 +209,11 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     findSizeParam(tool.parameters) && settledSizeToken && settledSizeToken !== params.size
       ? { ...params, size: settledSizeToken }
       : params;
-  // A tool with an Image Kind parameter gets the kind settled here. The choice
-  // shown on the card covers a whole batch only when the user made it; when it
-  // is the guess, this image's own pixels decide, so a logo among drawings is
-  // not restored as a drawing.
-  const hasImageKindParam = tool.parameters.some((param) => param.name === IMAGE_KIND_PARAM);
-  const imageKindFromUser = params[IMAGE_KIND_FROM_USER_PARAM] === "true";
-  const resolvedImageKind = hasImageKindParam
-    ? resolveImageKind({
-        picked: pickedImageKind(params[IMAGE_KIND_PARAM]),
-        fromUser: imageKindFromUser,
-        detected:
-          !imageKindFromUser && targetImageData ? await detectImageKind(targetImageData) : null,
-      })
+  // Each image is checked on its own, so a logo among drawings is not restored
+  // as a drawing. With no pixels to read, "other", whose prompt is the safe one
+  // to apply to a drawing.
+  const resolvedImageKind = tool.detectsImageKind
+    ? ((targetImageData ? await detectImageKind(targetImageData) : null) ?? "other")
     : null;
   const asksForGif = modelMakesGifForTool(tool, toolModel);
   const paramsWithImageKind = resolvedImageKind

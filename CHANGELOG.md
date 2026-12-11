@@ -2,12 +2,33 @@
 
 ## Unreleased
 
-- Offer Nano Banana 3 (`google/gemini-nano-banana-3`) in place of Gemini 3 Pro
+- Improve Quality has a How Much to Do setting, and no longer asks what kind of picture it is
 
-  Before this change, the model menu offered Gemini 3 Pro at about $0.14 an image. It now
-  offers Nano Banana 3 instead, at about $0.04 an image at 1K, $0.051 at 2K and $0.11 at 4K, and
-  Nano Banana 3 can make a background truly transparent. A tool that someone had set to Gemini 3
-  Pro now runs on Nano Banana 3. The model's description has a new localization ID,
+  Before this change, Improve Quality asked for the Image Kind (Line Drawing, Illustration or
+  Photo) and sent one prompt for everything but a line drawing. It now checks each picture's
+  pixels to tell a black-and-white line drawing from everything else, and a new How Much to Do
+  menu picks the prompt: "Just sharpen" makes any picture larger and sharper and changes nothing
+  else; for a line drawing the other two options send a line-drawing cleanup; otherwise "Sharpen and clean up" (the default) also removes what printing or
+  scanning added, such as specks, stains, yellowed paper and blur; "Recreate" makes the picture
+  again in the same style, for very rough or tiny pictures. Each option has a tooltip, with new
+  localization IDs of the form
+  `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>.Description`.
+
+- A new art style, "Black & White for Printing", for a colored book that will be printed on an
+  ordinary black-and-white printer or photocopier
+
+  Change Style can now turn a colored picture into black ink on white paper, with hatching and
+  stippling in place of shading. Darker skin keeps its tone as stippling instead of turning
+  white as it would on a coloring page. The style's name has a new localization ID,
+  `AiImageEditor.ArtStyle.print-black-and-white.Name`.
+
+- Offer Nano Banana 3 (`google/gemini-nano-banana-3`) in place of Gemini 3 Pro and Gemini 3.1
+  Flash
+
+  Before this change, the model menu offered Gemini 3 Pro at about $0.14 an image and Gemini 3.1
+  Flash at about $0.07. It now offers Nano Banana 3 instead of both, at about $0.04 an image at
+  1K, $0.051 at 2K and $0.11 at 4K, and Nano Banana 3 can make a background truly transparent. A
+  tool that someone had set to Gemini 3 Pro or Gemini 3.1 Flash now runs on Nano Banana 3. The model's description has a new localization ID,
   `AiImageEditor.Model.google-gemini-nano-banana-3.Description`, and GPT Image 2.5 Sunburst's
   description now says it is slower than Nano Banana 3.
 
@@ -24,22 +45,6 @@
   into the GIF, as before. GPT Image 2.6 Sunburst is new; it makes the GIF itself, with 9
   frames at 512x512, so the Frames setting does not change it. Make GIF no longer offers
   other models.
-
-- Describe Nano Banana 2.1 by how it compares with the default model
-
-  Its tooltip in the model menu said it leaves alone the parts you did not ask it to change and
-  follows instructions less well than Gemini 3 Pro. It now says "Faster than GPT Image 2.5
-  Sunburst, but costs more.", the two measured differences from the model the menu recommends.
-
-- Offer Nano Banana 2.1 (`google/gemini-nano-banana-2.1`) in place of Gemini 3.1 Flash
-
-  Before this change, the model menu offered Gemini 3.1 Flash at about $0.07 an image. It now
-  offers Nano Banana 2.1, Google's successor to that model, at about $0.035 an image, and it
-  offers 4K, which Gemini 3.1 Flash rejected. Its price line in the model menu follows the size
-  picked: about $0.035 at 1K, $0.051 at 2K and $0.11 at 4K. A tool
-  that someone had set to Gemini 3.1 Flash now runs on Nano Banana 2.1 instead of falling back
-  to the default model. The model's description has a new localization ID,
-  `AiImageEditor.Model.google-gemini-nano-banana-2-1.Description`.
 
 - Spell "palette" correctly in the Generate Palette tool's title and description
 

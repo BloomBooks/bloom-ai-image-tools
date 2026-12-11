@@ -15,6 +15,8 @@ export interface ToolParameter {
     | "checkbox"
     | "target-resolution";
   options?: string[];
+  /** What a select parameter's options mean, keyed by the option's English value. */
+  optionDetails?: Record<string, ToolOptionDetail>;
   placeholder?: string;
   defaultValue?: string;
   optional?: boolean;
@@ -23,6 +25,11 @@ export interface ToolParameter {
   excludeNoneStyle?: boolean;
   /** Art style IDs to omit from the picker (for art-style type only). */
   excludeArtStyleIds?: string[];
+}
+
+export interface ToolOptionDetail {
+  /** Shown as the option's tooltip in the menu; translated like the option's label. */
+  description?: string;
 }
 
 export type ToolParams = Record<string, string>;
@@ -246,6 +253,18 @@ export interface ToolDefinition {
    * for those the rendering is the thing being changed.
    */
   preserveInEdit?: string;
+  /**
+   * True for the params of a run whose prompt asks the model to redraw what the
+   * `preserveInEdit` sentence would freeze, so that run's prompt leaves the
+   * sentence out. Omitted: the sentence is always added.
+   */
+  omitPreserveInEdit?: (params: Record<string, string>) => boolean;
+  /**
+   * True for a tool whose prompt depends on whether its target image is a line
+   * drawing: the run path checks the image's pixels (lib/imageKind.ts) and
+   * passes the answer to the prompt template as `resolvedImageKind`.
+   */
+  detectsImageKind?: boolean;
   actionButtonLabel?: string;
   referenceImages: "0" | "0+" | "1" | "1+";
   outputType?: "image" | "text";

@@ -1,15 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  classifyImageKind,
-  IMAGE_KIND_ILLUSTRATION,
-  IMAGE_KIND_LINE_DRAWING,
-  IMAGE_KIND_PHOTO,
-  imageKindOption,
-  imageKindStats,
-  majorityImageKind,
-  pickedImageKind,
-  resolveImageKind,
-} from "../imageKind";
+import { classifyImageKind, imageKindStats } from "../imageKind";
 
 type Rgb = [number, number, number];
 
@@ -76,51 +66,5 @@ describe("classifyImageKind", () => {
   it("calls a mostly black picture something else, even with no hue", () => {
     const image = raster(100, 100, (x) => (x < 80 ? BLACK : WHITE));
     expect(classifyImageKind(image)).toBe("other");
-  });
-});
-
-describe("pickedImageKind", () => {
-  it("reads the three choices, with Illustration and Photo alike for now", () => {
-    expect(pickedImageKind(IMAGE_KIND_LINE_DRAWING)).toBe("line-art");
-    expect(pickedImageKind(IMAGE_KIND_ILLUSTRATION)).toBe("other");
-    expect(pickedImageKind(IMAGE_KIND_PHOTO)).toBe("other");
-    expect(pickedImageKind("")).toBeNull();
-    expect(pickedImageKind(undefined)).toBeNull();
-  });
-
-  it("maps the detector's verdict to a choice", () => {
-    expect(imageKindOption("line-art")).toBe(IMAGE_KIND_LINE_DRAWING);
-    expect(imageKindOption("other")).toBe(IMAGE_KIND_ILLUSTRATION);
-  });
-});
-
-describe("majorityImageKind", () => {
-  it("takes the kind most of the images are", () => {
-    expect(majorityImageKind(["line-art", "line-art", "other"])).toBe("line-art");
-    expect(majorityImageKind(["other", "other", "line-art"])).toBe("other");
-  });
-
-  it("gives a tie, and an empty set, to the kind whose prompt is safe on a drawing", () => {
-    expect(majorityImageKind(["line-art", "other"])).toBe("other");
-    expect(majorityImageKind([])).toBe("other");
-  });
-});
-
-describe("resolveImageKind", () => {
-  it("uses the user's pick for every image of a run", () => {
-    expect(resolveImageKind({ picked: "line-art", fromUser: true, detected: "other" })).toBe(
-      "line-art",
-    );
-    expect(resolveImageKind({ picked: null, fromUser: true, detected: "line-art" })).toBe("other");
-  });
-
-  it("judges each image on its own pixels when the choice is only a guess", () => {
-    expect(resolveImageKind({ picked: "line-art", fromUser: false, detected: "other" })).toBe(
-      "other",
-    );
-    expect(resolveImageKind({ picked: "line-art", fromUser: false, detected: null })).toBe(
-      "line-art",
-    );
-    expect(resolveImageKind({ picked: null, fromUser: false, detected: null })).toBe("other");
   });
 });

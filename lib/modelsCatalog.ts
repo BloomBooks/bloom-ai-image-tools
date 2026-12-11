@@ -388,6 +388,27 @@ export const getToolModelOptions = (tool: ToolDefinition): ModelInfo[] => {
     .filter((model): model is ModelInfo => model !== null);
 };
 
+/** The model that replaced `modelId` (its `replaces` names it), or `modelId` itself. */
+export const currentModelId = (modelId: string): string =>
+  MODEL_CATALOG.find((model) => model.replaces?.includes(modelId))?.id ?? modelId;
+
+/**
+ * Each tool's saved model choice, as read back from storage: a model that a
+ * newer one replaces becomes that newer one, and a choice of a model the
+ * catalog no longer has, or a malformed entry, is dropped.
+ */
+export const normalizeModelByTool = (value: unknown): Record<string, string> => {
+  if (!value || typeof value !== "object") return {};
+  const normalized: Record<string, string> = {};
+  Object.entries(value as Record<string, unknown>).forEach(([toolId, modelId]) => {
+    const cleanToolId = toolId.trim();
+    if (!cleanToolId || typeof modelId !== "string") return;
+    const current = currentModelId(modelId.trim());
+    if (MODEL_CATALOG.some((model) => model.id === current)) normalized[cleanToolId] = current;
+  });
+  return normalized;
+};
+
 /**
  * The model a tool should run on: the user's persisted choice when it's still a
  * valid option, otherwise the first recommended model, otherwise the first
@@ -399,9 +420,7 @@ export const resolveToolModelId = (
 ): string => {
   const optionIds = getToolModelOptions(tool).map((model) => model.id);
   const saved = modelByTool?.[tool.id]?.trim();
-  const persisted = saved
-    ? (MODEL_CATALOG.find((model) => model.replaces?.includes(saved))?.id ?? saved)
-    : undefined;
+  const persisted = saved ? currentModelId(saved) : undefined;
   if (persisted && optionIds.includes(persisted)) {
     return persisted;
   }

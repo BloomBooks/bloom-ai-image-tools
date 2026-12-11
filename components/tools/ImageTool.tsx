@@ -72,22 +72,20 @@ import {
 } from "../../lib/slotTarget";
 import { buildUpscaleOptions, planScaleUp, type UpscaleHostTarget } from "../../lib/upscale";
 import { ToolModelPicker } from "./ToolModelPicker";
+import { DescribedMenuItem } from "./DescribedMenuItem";
 import { getHighContrastScrollbarStyles, theme } from "../../themes";
 import { kWarningColor } from "../materialUITheme";
 import { useL10n } from "../../lib/localization";
 import {
   toolActionButtonLabel,
   toolDescription,
+  toolOptionDescription,
   toolOptionLabel,
   toolParameterLabel,
   toolParameterPlaceholder,
   toolTitle,
 } from "./toolStrings";
 import { fillArtStyleParams } from "./toolParams";
-
-// Must match the catalog id in data/models-registry.json5. Keep in sync if the
-// registry id changes.
-const NANO_BANANA_2_1_MODEL_ID = "google/gemini-nano-banana-2.1";
 
 const LOCALIZE_TOOL_ORDER = [
   "extract_cast_of_characters",
@@ -108,31 +106,6 @@ const isLocalizedTool = (toolId: string | null) =>
 
 const isTextTool = (toolId: string | null) =>
   TOOLS.some((tool) => tool.id === toolId && tool.group === "text");
-
-// The sizes to offer for the selected model, in the order to offer them.
-// Sizes above the model's ceiling are dropped: OpenRouter answers an over-large
-// image_size with a 400, so offering one only buys the user an error.
-const getOrderedSizeOptions = (
-  options: string[] | undefined,
-  selectedModelId: string | undefined,
-) => {
-  const resolvedOptions = getSizeTokenOptionsForModel(options, selectedModelId);
-  if (selectedModelId !== NANO_BANANA_2_1_MODEL_ID) {
-    return resolvedOptions;
-  }
-
-  const sizePriority = new Map([
-    ["1k", 1],
-    ["2k", 2],
-    ["4k", 3],
-  ]);
-
-  return resolvedOptions.sort((left, right) => {
-    const leftPriority = sizePriority.get(left.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
-    const rightPriority = sizePriority.get(right.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
-    return leftPriority - rightPriority;
-  });
-};
 
 interface ToolPanelProps {
   onApplyTool: (toolId: string, params: Record<string, string>) => void;
@@ -905,8 +878,10 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
             option,
           ]),
         );
-        const tierTokens = getOrderedSizeOptions(param.options, toolModel?.id).filter((token) =>
-          optionByToken.has(token),
+        // Sizes above the model's ceiling are left out: OpenRouter answers an
+        // over-large image_size with a 400.
+        const tierTokens = getSizeTokenOptionsForModel(param.options, toolModel?.id).filter(
+          (token) => optionByToken.has(token),
         );
         // The Container row shows the container's size in the shape chosen
         // above, whatever tier is picked right now.
@@ -1067,11 +1042,19 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
               displayEmpty: false,
             }}
           >
-            {param.options?.map((option) => (
-              <MenuItem key={option} value={option}>
-                {toolOptionLabel(l10n, tool, param, option)}
-              </MenuItem>
-            ))}
+            {param.options?.map((option) => {
+              const label = toolOptionLabel(l10n, tool, param, option);
+              const description = toolOptionDescription(l10n, tool, param, option);
+              return description ? (
+                <DescribedMenuItem key={option} value={option} description={description}>
+                  {label}
+                </DescribedMenuItem>
+              ) : (
+                <MenuItem key={option} value={option}>
+                  {label}
+                </MenuItem>
+              );
+            })}
           </TextField>
         );
       }

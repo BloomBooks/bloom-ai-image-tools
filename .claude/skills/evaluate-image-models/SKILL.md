@@ -95,7 +95,9 @@ The first scoring leaves the judge's score empty and lists each run that needs o
 subscription: start Opus subagents (`model: "opus"`), each with a share of the requests, telling
 each to Read every image path, score 0-10 against the prompt exactly as written, and return
 `{"<run folder>": {"score": n, "problems": "...", "by": "opus subagent"}}`. Merge their replies
-into `judgments.json` in the output folder and score again. Done when the scorer reports no run
+into `judgments.json` in the output folder, adding to each judgment the `prompt` of the request it
+answered (copy it from `judge-requests.json`), and score again. The scorer uses a judgment only
+while the run's judging prompt is still that `prompt`; a run whose prompt has changed is asked again. Done when the scorer reports no run
 waiting for a judge.
 
 Then open `report.html` and look at every failed run and every run scored below 8. For Improve

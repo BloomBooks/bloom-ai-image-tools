@@ -15,10 +15,13 @@ from score_model_evals import (  # noqa: E402
     app_tools,
     check_text,
     colored_pixel_share,
+    current_judgment,
     failure,
     gif_frames,
     judge_images,
+    EARLIER_PROMPT,
     judge_prompt,
+    line_drawing_paragraph,
     LINE_DRAWING_PROMPT,
     option_paragraphs,
     option_promises,
@@ -89,15 +92,19 @@ class JudgeRequest(unittest.TestCase):
         self.assertNotIn("The user chose", judge_prompt(iq, {}))
         self.assertNotIn("The user chose", judge_prompt(iq, {"changeAmount": "Recreate"}, LINE_DRAWING_PROMPT))
 
-    def test_a_run_sent_the_line_drawing_prompt_counts_under_that_prompt_not_its_option(self):
+    def test_a_run_counts_under_the_prompt_it_was_sent_as_worded_today(self):
         iq = {"tool": "improve_quality"}
-        drawing = "Restore this drawing to the condition it was in. Keep it."
-        paragraphs = option_paragraphs((HERE.parent.parent / "components/tools/tools-registry.ts").read_text(encoding="utf-8"))
+        source = (HERE.parent.parent / "components/tools/tools-registry.ts").read_text(encoding="utf-8")
+        paragraphs = option_paragraphs(source)
+        drawing = line_drawing_paragraph(source)
         self.assertEqual(list(paragraphs), ["Just sharpen", "Sharpen and clean up", "Recreate"])
+        self.assertTrue(drawing.startswith("Restore this drawing to the condition it was in"))
         sharpen = {"params": {"changeAmount": "Just sharpen"}, "promptUsed": paragraphs["Just sharpen"] + " More."}
         self.assertEqual(prompted_option(iq, sharpen), "Just sharpen")
-        recreate = {"params": {"changeAmount": "Recreate"}, "promptUsed": drawing}
+        recreate = {"params": {"changeAmount": "Recreate"}, "promptUsed": drawing + " More."}
         self.assertEqual(prompted_option(iq, recreate), LINE_DRAWING_PROMPT)
+        reworded = {"params": {"changeAmount": "Recreate"}, "promptUsed": "Make this picture again, nicely."}
+        self.assertEqual(prompted_option(iq, reworded), EARLIER_PROMPT)
         self.assertEqual(prompted_option(iq, {"params": {"changeAmount": "Recreate"}}), "Recreate")
         self.assertIsNone(prompted_option({"tool": "edit"}, recreate))
 
@@ -238,6 +245,15 @@ class Summary(unittest.TestCase):
     def test_a_tool_the_app_does_not_have_comes_last(self):
         summary = summarize([score("gone", "a", 9, 0.1), score("make", "a", 9, 0.1)], read_tools(REGISTRY_SAMPLE))
         self.assertEqual(list(summary), ["make", "gone"])
+
+
+class SavedJudgments(unittest.TestCase):
+    def test_a_judgment_counts_only_for_the_prompt_it_answered(self):
+        judgment = {"score": 8, "prompt": "Rubric: A"}
+        self.assertEqual(current_judgment(judgment, "Rubric: A"), judgment)
+        self.assertIsNone(current_judgment(judgment, "Rubric: B"))
+        self.assertIsNone(current_judgment({"score": 8}, "Rubric: A"))
+        self.assertIsNone(current_judgment(None, "Rubric: A"))
 
 
 class OptionPromises(unittest.TestCase):

@@ -424,22 +424,37 @@ def option_paragraphs(source):
     return {labels[name]: json.loads(f'"{text}"') for name, text in found if name in labels}
 
 
-# The group of an Improve Quality run that the app sent the line-drawing prompt, which
-# Sharpen and clean up and Recreate both send a picture the pixel check calls a line drawing.
+def line_drawing_paragraph(source):
+    """The paragraph Improve Quality sends a line drawing: the string that its promptTemplate
+    in tools-registry.ts picks when the pixel check says "line-art"."""
+    m = re.search(r'=== "line-art" && change !== IMPROVE_QUALITY_SHARPEN\s*\?(?:\s*//[^\n]*)*\s*"((?:[^"\\]|\\.)*)"', source)
+    return json.loads(f'"{m.group(1)}"') if m else None
+
+
+# The groups of Improve Quality runs that were sent no option's paragraph: the line-drawing
+# prompt (which Sharpen and clean up and Recreate send a picture the pixel check calls a line
+# drawing), or a prompt worded as it no longer is.
 LINE_DRAWING_PROMPT = "line-drawing prompt"
+EARLIER_PROMPT = "an earlier prompt"
 
 
 def prompted_option(case, run):
-    """The How Much to Do option whose prompt the run was sent: the option it chose, or
-    LINE_DRAWING_PROMPT when the prompt it recorded lacks that option's paragraph. A run
-    that recorded no prompt counts as sent its option's."""
+    """The prompt an Improve Quality run was sent, as its report group: the option whose
+    paragraph, as worded today, is in the prompt the run recorded; LINE_DRAWING_PROMPT when
+    today's line-drawing paragraph is; otherwise EARLIER_PROMPT. A run that recorded no prompt
+    counts as sent its option's."""
     if case["tool"] != "improve_quality":
         return None
     option = (run.get("params") or {}).get(OPTION_PARAM)
-    paragraph = option_paragraphs(TOOLS_REGISTRY.read_text(encoding="utf-8")).get(option or "")
-    if option and paragraph and run.get("promptUsed") and paragraph not in run["promptUsed"]:
-        return LINE_DRAWING_PROMPT
-    return option
+    sent = run.get("promptUsed")
+    if not sent:
+        return option
+    source = TOOLS_REGISTRY.read_text(encoding="utf-8")
+    paragraph = option_paragraphs(source).get(option or "")
+    if paragraph and paragraph in sent:
+        return option
+    drawing = line_drawing_paragraph(source)
+    return LINE_DRAWING_PROMPT if drawing and drawing in sent else EARLIER_PROMPT
 
 
 def option_sentence(option):
@@ -538,6 +553,13 @@ def check_text(case, text, key):
     return checked
 
 
+def current_judgment(judgment, prompt):
+    """A saved judgment, if it answered this judging prompt. A run whose judging prompt has
+    changed since (a reworded rubric, a new option sentence) is judged again, and so is one
+    whose judgment does not record its prompt."""
+    return judgment if judgment is not None and judgment.get("prompt") == prompt else None
+
+
 def score_run(run_dir, cases, key, judgments, api_judge):
     run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     case = cases[run["case"]]
@@ -615,7 +637,7 @@ def score_run(run_dir, cases, key, judgments, api_judge):
     if case.get("judge"):
         images = judge_images(case, result, by_role)
         s["judgeRequest"] = {"prompt": judge_prompt(case, run.get("params"), s["option"]), "images": [str(Path(p).resolve()) for p in images]}
-        verdict = judgments.get(run_dir.name)
+        verdict = current_judgment(judgments.get(run_dir.name), s["judgeRequest"]["prompt"])
         if verdict is None and api_judge:
             reply, cost = ask(JUDGE_MODEL, s["judgeRequest"]["prompt"], images, key)
             s["scoringCostUsd"] += cost

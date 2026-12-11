@@ -19,7 +19,10 @@ from score_model_evals import (  # noqa: E402
     gif_frames,
     judge_images,
     judge_prompt,
+    LINE_DRAWING_PROMPT,
+    option_paragraphs,
     option_promises,
+    prompted_option,
     rated,
     read_tools,
     scorer_verdict,
@@ -79,11 +82,24 @@ class JudgeRequest(unittest.TestCase):
 
     def test_an_improve_quality_judge_is_told_the_option_the_run_used_and_its_promise(self):
         iq = {**self.restore, "tool": "improve_quality"}
-        prompt = judge_prompt(iq, {"changeAmount": "Just sharpen"})
+        prompt = judge_prompt(iq, {"changeAmount": "Just sharpen"}, "Just sharpen")
         self.assertIn('"changeAmount": "Just sharpen"', prompt)
         self.assertIn('The user chose "Just sharpen", which promises: Makes the picture larger and sharper', prompt)
+        self.assertIn("follow the promise", prompt)
         self.assertNotIn("The user chose", judge_prompt(iq, {}))
-        self.assertNotIn("The user chose", judge_prompt({**self.restore, "tool": "edit"}, {"changeAmount": "Recreate"}))
+        self.assertNotIn("The user chose", judge_prompt(iq, {"changeAmount": "Recreate"}, LINE_DRAWING_PROMPT))
+
+    def test_a_run_sent_the_line_drawing_prompt_counts_under_that_prompt_not_its_option(self):
+        iq = {"tool": "improve_quality"}
+        drawing = "Restore this drawing to the condition it was in. Keep it."
+        paragraphs = option_paragraphs((HERE.parent.parent / "components/tools/tools-registry.ts").read_text(encoding="utf-8"))
+        self.assertEqual(list(paragraphs), ["Just sharpen", "Sharpen and clean up", "Recreate"])
+        sharpen = {"params": {"changeAmount": "Just sharpen"}, "promptUsed": paragraphs["Just sharpen"] + " More."}
+        self.assertEqual(prompted_option(iq, sharpen), "Just sharpen")
+        recreate = {"params": {"changeAmount": "Recreate"}, "promptUsed": drawing}
+        self.assertEqual(prompted_option(iq, recreate), LINE_DRAWING_PROMPT)
+        self.assertEqual(prompted_option(iq, {"params": {"changeAmount": "Recreate"}}), "Recreate")
+        self.assertIsNone(prompted_option({"tool": "edit"}, recreate))
 
     def test_a_gif_judge_sees_the_sheet_of_frames_and_is_told_their_order(self):
         animate = {"params": {}, "references": ["fixtures/cat.jpg"], "minFrames": 6, "judge": "Does it loop?"}

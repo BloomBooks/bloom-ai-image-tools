@@ -24,7 +24,8 @@ The suite lives in `tests/model-evals/`:
   environment variables and the output layout.
 - `score_model_evals.py`: checks each result and writes its own findings to `scores.json`; it
   applies the developer's ratings only to `report.md` and `report.html`, which give a
-  recommendation per tool (per How Much to Do option for Improve Quality), in the order of the
+  recommendation per tool (for Improve Quality, per prompt it sends: each How Much to Do
+  option's, and the line-drawing prompt), in the order of the
   app's tool list (it reads the titles and sections from `components/tools/tools-registry.ts`). Its docstring states
   every check, the order judgments take precedence in, and the recommendation rule; read it
   before explaining a result.

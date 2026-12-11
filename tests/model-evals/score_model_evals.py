@@ -67,11 +67,12 @@ Judged:
     judge_images().
 
 scores.json holds only the scorer's own findings (scorer_verdict); ratings.json is
-applied for the report only (rated), so a rating can change without a rescore. The judge of an Improve Quality run is told the How Much to Do option the run used and
-what that option promises.
+applied for the report only (rated), so a rating can change without a rescore. The judge of an Improve Quality run sent an option's prompt is told that option and what
+it promises, and follows the promise where the rubric asks for more change.
 
 RECOMMENDATION RULE (the audience is more sensitive to cost than to time)
-For each tool, and for Improve Quality each How Much to Do option, a model is eligible when every one of its runs passed the
+For each tool, and for Improve Quality each prompt it sends (each How Much to Do
+option's, and the line-drawing prompt), a model is eligible when every one of its runs passed the
 hard checks. Among eligible models, the recommendation is the cheapest whose
 mean judge score is within JUDGE_MARGIN of the best eligible model's. For
 Improve Quality, which must be trustworthy every time, a model is eligible
@@ -415,17 +416,49 @@ def option_promises(source):
     return {labels[name]: text for name, text in found if name in labels}
 
 
+def option_paragraphs(source):
+    """Each How Much to Do option's label and the prompt paragraph it sends a picture that
+    is not a line drawing (IMPROVE_QUALITY_CHANGE_PROMPTS in tools-registry.ts)."""
+    labels = dict(re.findall(r'^const (IMPROVE_QUALITY_\w+) = "([^"]*)";', source, re.M))
+    found = re.findall(r'\[(IMPROVE_QUALITY_\w+)\]:\s*"((?:[^"\\]|\\.)*)"', source)
+    return {labels[name]: json.loads(f'"{text}"') for name, text in found if name in labels}
+
+
+# The group of an Improve Quality run that the app sent the line-drawing prompt, which
+# Sharpen and clean up and Recreate both send a picture the pixel check calls a line drawing.
+LINE_DRAWING_PROMPT = "line-drawing prompt"
+
+
+def prompted_option(case, run):
+    """The How Much to Do option whose prompt the run was sent: the option it chose, or
+    LINE_DRAWING_PROMPT when the prompt it recorded lacks that option's paragraph. A run
+    that recorded no prompt counts as sent its option's."""
+    if case["tool"] != "improve_quality":
+        return None
+    option = (run.get("params") or {}).get(OPTION_PARAM)
+    paragraph = option_paragraphs(TOOLS_REGISTRY.read_text(encoding="utf-8")).get(option or "")
+    if option and paragraph and run.get("promptUsed") and paragraph not in run["promptUsed"]:
+        return LINE_DRAWING_PROMPT
+    return option
+
+
 def option_sentence(option):
     """The sentence that tells the judge which How Much to Do option made the result, so
-    it holds the result to that option's promise; nothing when the run had no option."""
+    it holds the result to that option's promise rather than to a rubric that asks for
+    more change; nothing when the run was sent no option's prompt."""
     promise = option_promises(TOOLS_REGISTRY.read_text(encoding="utf-8")).get(option or "")
     if not promise:
         return ""
-    return f'The user chose "{option}", which promises: {promise} Judge the result against that promise.\n'
+    return (
+        f'The user chose "{option}", which promises: {promise} Where the rubric asks for more '
+        "change than this promise allows, follow the promise: keeping what the promise says to "
+        "keep is not a fault.\n"
+    )
 
 
-def judge_prompt(case, params=None):
-    """What the judge is asked, with the params the run sent (the case's when not given)."""
+def judge_prompt(case, params=None, option=None):
+    """What the judge is asked, with the params the run sent (the case's when not given) and
+    the How Much to Do option whose prompt it was sent (prompted_option)."""
     params = case.get("params", {}) if params is None else params
     order = []
     if case.get("groundTruth"):
@@ -453,7 +486,7 @@ def judge_prompt(case, params=None):
     return (
         "You are checking the output of an AI image tool for a children's book publishing app. "
         f"The tool was asked: {json.dumps(params)}.\n"
-        f"{option_sentence(params.get(OPTION_PARAM)) if case.get('tool') == 'improve_quality' else ''}"
+        f"{option_sentence(option)}"
         f"Images, in order: {'; '.join(order)}.\n\n"
         f"Rubric: {case['judge']}\n\n"
         f"{UNRECOVERABLE_DETAIL if case.get('groundTruth') else ''}"
@@ -513,7 +546,7 @@ def score_run(run_dir, cases, key, judgments, api_judge):
         "tool": case["tool"],
         "model": run["model"],
         "repeat": run.get("repeat"),
-        "option": (run.get("params") or {}).get(OPTION_PARAM) if case["tool"] == "improve_quality" else None,
+        "option": prompted_option(case, run),
         "seconds": run.get("seconds"),
         "costUsd": round(run.get("costUsd") or 0.0, 5),
         "failures": [],
@@ -581,7 +614,7 @@ def score_run(run_dir, cases, key, judgments, api_judge):
 
     if case.get("judge"):
         images = judge_images(case, result, by_role)
-        s["judgeRequest"] = {"prompt": judge_prompt(case, run.get("params")), "images": [str(Path(p).resolve()) for p in images]}
+        s["judgeRequest"] = {"prompt": judge_prompt(case, run.get("params"), s["option"]), "images": [str(Path(p).resolve()) for p in images]}
         verdict = judgments.get(run_dir.name)
         if verdict is None and api_judge:
             reply, cost = ask(JUDGE_MODEL, s["judgeRequest"]["prompt"], images, key)
@@ -664,8 +697,9 @@ def source_text_for(case, key):
 
 
 def summary_key(s):
-    """The report's group for a run: its tool, or for a run with a How Much to Do option,
-    the tool and the option, since each option promises something different."""
+    """The report's group for a run: its tool, or for an Improve Quality run, the tool and
+    the option whose prompt it was sent (prompted_option), since each promises something
+    different."""
     return f"{s['tool']}: {s['option']}" if s.get("option") else s["tool"]
 
 

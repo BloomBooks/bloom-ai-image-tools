@@ -10,9 +10,12 @@
   menu picks the prompt: "Just sharpen" makes any picture larger and sharper and changes nothing
   else; for a line drawing the other two options send a line-drawing cleanup; otherwise "Sharpen and clean up" (the default) also removes what printing or
   scanning added, such as specks, stains, yellowed paper and blur; "Recreate" makes the picture
-  again in the same style, for very rough or tiny pictures. Each option has a tooltip, with new
-  localization IDs of the form
-  `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>.Description`.
+  again in the same style, for very rough or tiny pictures. Each option has a tooltip. New
+  localization IDs: the label `AiImageEditor.Tool.improve_quality.Param.changeAmount`, the
+  options `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>`, and the
+  tooltips `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>.Description`.
+  The editor no longer asks for `AiImageEditor.Tool.improve_quality.Param.imageKind` or its
+  three `.Option.<kind>` IDs.
 
 - A new art style, "Black & White for Printing", for a colored book that will be printed on an
   ordinary black-and-white printer or photocopier

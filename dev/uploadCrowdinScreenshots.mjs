@@ -7,7 +7,9 @@
 // screenshots-out/ no longer account for, and drops it from upload-manifest.json. It needs
 // the whole set of scenes, so it refuses to run alongside --scene, and it honors --dry-run.
 //
-// Needs BLOOM_CROWDIN_TOKEN (a sil-bloom manager or owner token). Reads what
+// Needs BLOOM_CROWDIN_TOKEN, the SILCrowdinBot account's token: Crowdin shows a translator
+// the uploader's name, and it cannot be changed later, so anything but --dry-run refuses to
+// run as any other account. Reads what
 // `pnpm screenshots:capture` wrote to screenshots-out/, and keeps two files there:
 //   crowdin-string-ids.json   identifier -> Crowdin string id, for the three Bloom XLF files
 //   upload-manifest.json      what each screenshot looked like when last uploaded, so a
@@ -70,6 +72,20 @@ function createClient() {
   return new Crowdin.default({ token });
 }
 
+const BOT_USERNAME = "SILCrowdinBot";
+
+/** The bot's user id. Exits when the token belongs to anyone else, unless this is a dry run. */
+async function botUserId(client) {
+  const { data } = await client.usersApi.getAuthenticatedUser();
+  if (data.username !== BOT_USERNAME && !dryRun) {
+    console.error(
+      `BLOOM_CROWDIN_TOKEN signs in as "${data.username}". Screenshots must be uploaded as ${BOT_USERNAME}; use its token.`,
+    );
+    process.exit(2);
+  }
+  return data.id;
+}
+
 async function assertProject(client) {
   const { data } = await client.projectsGroupsApi.getProject(PROJECT_ID);
   if (data.identifier !== PROJECT_IDENTIFIER) {
@@ -125,7 +141,7 @@ function loadScenes() {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function uploadScene(client, scene, index, manifest) {
+async function uploadScene(client, scene, index, manifest, botId) {
   const name = `${NAME_PREFIX}${scene.name}.png`;
   const png = readFileSync(join(outDir, `${scene.name}.png`));
   const pngSha256 = sha256(png);
@@ -169,6 +185,25 @@ async function uploadScene(client, scene, index, manifest) {
   let screenshotId = previous?.crowdinScreenshotId;
   let existing = screenshotId ? null : await findScreenshotByName(client, name);
   if (existing) screenshotId = existing.id;
+
+  // An update in place keeps the account that first uploaded the screenshot, so one that
+  // a person uploaded is deleted and made again as the bot.
+  if (screenshotId) {
+    const current = await client.screenshotsApi
+      .getScreenshot(PROJECT_ID, screenshotId)
+      .then((response) => response.data)
+      // Someone deleted the screenshot that the manifest names; make it again.
+      .catch((error) => (error?.code === 404 ? null : Promise.reject(error)));
+    if (!current) {
+      screenshotId = undefined;
+      action = "upload";
+    } else if (current.userId !== botId) {
+      await client.screenshotsApi.deleteScreenshot(PROJECT_ID, screenshotId);
+      screenshotId = undefined;
+      action = "upload";
+      result.action = "re-create";
+    }
+  }
 
   if (action === "upload" || !screenshotId) {
     const storage = await client.uploadStorageApi.addStorage(basename(name), png);
@@ -269,6 +304,7 @@ async function pruneScreenshots(client, scenes, manifest, manifestPath) {
 
 async function runUpload(client) {
   await assertProject(client);
+  const botId = await botUserId(client);
   if (prune && onlyScene) {
     console.error("--prune needs the whole set of scenes; run it without --scene.");
     process.exit(2);
@@ -296,7 +332,7 @@ async function runUpload(client) {
   let failed = false;
   for (const scene of scenes) {
     try {
-      const result = await uploadScene(client, scene, index, manifest);
+      const result = await uploadScene(client, scene, index, manifest, botId);
       results.push(result);
       const where = result.webUrl ? "" : "";
       console.log(
@@ -331,6 +367,7 @@ async function runUpload(client) {
 
 async function runSpike(client, { keep }) {
   const project = await assertProject(client);
+  await botUserId(client);
   console.log(`Project ${project.id} "${project.identifier}" (${project.name})`);
 
   const fixture = join(repoRoot, "tests", "fixtures", "comic-sample.png");

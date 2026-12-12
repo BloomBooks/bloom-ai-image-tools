@@ -61,7 +61,12 @@ const extraToolIds = (process.env.SCREENSHOT_EXTRA_TOOLS ?? "")
   .map((s) => s.trim())
   .filter(Boolean);
 
-/** Open every dropdown inside `root`, one screenshot each, so the options show. */
+/**
+ * Open every dropdown inside `root`, one screenshot each, so the options show. An option
+ * with a tooltip (DescribedMenuItem) gets one more screenshot with its tooltip showing,
+ * <prefix>-<n>-option-<m>, because the tooltip's text shows only while the pointer rests
+ * on the option.
+ */
 async function captureDropdowns(
   page: Page,
   root: Locator,
@@ -75,6 +80,16 @@ async function captureDropdowns(
     const listbox = page.getByRole("listbox");
     await expect(listbox).toBeVisible();
     await capture(`${prefix}-${i + 1}`);
+    // A closed MUI Tooltip with describeChild puts its text in the option's title
+    // attribute, and takes it away while the tooltip is open, so read them all first.
+    const options = listbox.getByRole("option");
+    const titles = await options.evaluateAll((els) => els.map((el) => el.getAttribute("title")));
+    for (const [j, title] of titles.entries()) {
+      if (!title) continue;
+      await options.nth(j).hover();
+      await expect(page.getByRole("tooltip").filter({ hasText: title })).toBeVisible();
+      await capture(`${prefix}-${i + 1}-option-${j + 1}`);
+    }
     await page.keyboard.press("Escape");
     await expect(listbox).toBeHidden();
   }

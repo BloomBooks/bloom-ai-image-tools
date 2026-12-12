@@ -17,7 +17,8 @@ export default defineConfig({
   outputDir: "test-results/screenshots",
   use: {
     ...devices["Desktop Chrome"],
-    baseURL: "http://localhost:3000",
+    // The base config's, so E2E_PORT moves the page and the dev server together.
+    baseURL: base.use?.baseURL,
     headless: true,
     viewport: { width: 1280, height: 800 },
     // DOM rectangles and PNG pixels are then the same numbers.

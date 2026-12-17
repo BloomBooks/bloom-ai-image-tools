@@ -62,10 +62,39 @@ const extraToolIds = (process.env.SCREENSHOT_EXTRA_TOOLS ?? "")
   .filter(Boolean);
 
 /**
- * Open every dropdown inside `root`, one screenshot each, so the options show. An option
- * with a tooltip (DescribedMenuItem) gets one more screenshot with its tooltip showing,
- * <prefix>-<n>-option-<m>, because the tooltip's text shows only while the pointer rests
- * on the option.
+ * Rest the pointer on each of `rows` that has a tooltip and capture it open, as
+ * <suffix>-<row number>, because the tooltip's text shows only then.
+ */
+async function captureRowTooltips(
+  page: Page,
+  rows: Locator,
+  capture: (suffix: string) => Promise<void>,
+  suffix: string,
+) {
+  // A closed MUI Tooltip puts its text in its trigger's title (with describeChild) or
+  // aria-label. The trigger is the row or an element inside it. An open tooltip takes the
+  // title away, so read them all first.
+  const texts = await rows.evaluateAll((els) =>
+    els.map((row) => {
+      const trigger = row.matches("[title], [aria-label]")
+        ? row
+        : row.querySelector("[title], [aria-label]");
+      return trigger?.getAttribute("title") || trigger?.getAttribute("aria-label");
+    }),
+  );
+  for (const [i, text] of texts.entries()) {
+    if (!text) continue;
+    const row = rows.nth(i);
+    const inner = row.locator("[title], [aria-label]");
+    await ((await inner.count()) ? inner.first() : row).hover();
+    await expect(page.getByRole("tooltip").filter({ hasText: text })).toBeVisible();
+    await capture(`${suffix}-${i + 1}`);
+  }
+}
+
+/**
+ * Open every dropdown inside `root`, one screenshot each, so the options show, and one
+ * more, <prefix>-<n>-option-<m>, for each option that has a tooltip.
  */
 async function captureDropdowns(
   page: Page,
@@ -80,16 +109,12 @@ async function captureDropdowns(
     const listbox = page.getByRole("listbox");
     await expect(listbox).toBeVisible();
     await capture(`${prefix}-${i + 1}`);
-    // A closed MUI Tooltip with describeChild puts its text in the option's title
-    // attribute, and takes it away while the tooltip is open, so read them all first.
-    const options = listbox.getByRole("option");
-    const titles = await options.evaluateAll((els) => els.map((el) => el.getAttribute("title")));
-    for (const [j, title] of titles.entries()) {
-      if (!title) continue;
-      await options.nth(j).hover();
-      await expect(page.getByRole("tooltip").filter({ hasText: title })).toBeVisible();
-      await capture(`${prefix}-${i + 1}-option-${j + 1}`);
-    }
+    await captureRowTooltips(
+      page,
+      listbox.getByRole("option"),
+      capture,
+      `${prefix}-${i + 1}-option`,
+    );
     await page.keyboard.press("Escape");
     await expect(listbox).toBeHidden();
   }
@@ -150,20 +175,10 @@ export const SCENES: Scene[] = [
     after: async (page, capture) => {
       // The quality levels live in a dropdown inside the menu.
       await captureDropdowns(page, page.locator('[role="presentation"], [role="menu"]'), capture);
-      // A model's description shows only while the pointer rests on its row. Its MUI
-      // Tooltip also puts the text in the row's aria-label. Translators do not get the
-      // Local Dummy's description, so it needs no picture.
-      const described = page
-        .getByRole("menuitem")
-        .filter({ hasNotText: "Local Dummy" })
-        .locator("[aria-label]");
-      await expect(described.first()).toBeVisible();
-      for (const [i, row] of (await described.all()).entries()) {
-        const description = (await row.getAttribute("aria-label")) ?? "";
-        await row.hover();
-        await expect(page.getByRole("tooltip").filter({ hasText: description })).toBeVisible();
-        await capture(`tooltip-${i + 1}`);
-      }
+      // Translators do not get the Local Dummy's description, so it needs no picture.
+      const models = page.getByRole("menuitem").filter({ hasNotText: "Local Dummy" });
+      await expect(models.first()).toBeVisible();
+      await captureRowTooltips(page, models, capture, "tooltip");
     },
   },
   {

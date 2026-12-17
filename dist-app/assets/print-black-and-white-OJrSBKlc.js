@@ -1,0 +1,1 @@
+var e=`/bloom/aiImageEditor/assets/print-black-and-white-Dkasuors.png`;export{e as default};

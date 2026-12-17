@@ -8,9 +8,10 @@
   Photo) and sent one prompt for everything but a line drawing. It now checks each picture's
   pixels to tell a black-and-white line drawing from everything else, and a new How Much to Do
   menu picks the prompt: "Just sharpen" makes any picture larger and sharper and changes nothing
-  else; for a line drawing the other two options send a line-drawing cleanup; otherwise "Sharpen and clean up" (the default) also removes what printing or
-  scanning added, such as specks, stains, yellowed paper and blur; "Recreate" makes the picture
-  again in the same style, for very rough or tiny pictures. Each option has a tooltip. New
+  else; "Sharpen and clean up" (the default) also removes what printing or scanning added, such as
+  specks, stains, yellowed paper and blur; "Recreate" makes the picture again in the same style,
+  for very rough or tiny pictures. Both of these turn a line drawing into solid black ink on white
+  paper. Each option has a tooltip. New
   localization IDs: the label `AiImageEditor.Tool.improve_quality.Param.changeAmount`, the
   options `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>`, and the
   tooltips `AiImageEditor.Tool.improve_quality.Param.changeAmount.Option.<option>.Description`.

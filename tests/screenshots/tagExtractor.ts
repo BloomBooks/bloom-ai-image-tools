@@ -184,9 +184,15 @@ export function extractTags({ table, hitTest }: ExtractionInput): ExtractionResu
         consider(id, input.placeholder, "placeholder", control);
       }
     }
+    // MUI puts a closed tooltip's text in its trigger's title or aria-label. An icon button
+    // has no text of its own, so its tag is the best place for that string. A menu row shows
+    // its own text, and the picture does not show the tooltip until it opens; then the
+    // tooltip's own text gets the tag.
+    const isMenuRowWithText =
+      !!el.closest("[role=menuitem], [role=option]") && !!normalize(el.textContent);
     for (const attr of ["title", "aria-label"]) {
       const value = el.getAttribute(attr);
-      if (!value) continue;
+      if (!value || isMenuRowWithText) continue;
       for (const id of match(value)) consider(id, value, "label", control);
     }
     const alt = el.getAttribute("alt");

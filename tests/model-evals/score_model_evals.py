@@ -439,9 +439,10 @@ EARLIER_PROMPT = "an earlier prompt"
 
 def prompted_option(case, run):
     """The prompt an Improve Quality run was sent, as its report group: the option whose
-    paragraph, as worded today, is in the prompt the run recorded; LINE_DRAWING_PROMPT when
-    today's line-drawing paragraph is; otherwise EARLIER_PROMPT. A run that recorded no prompt
-    counts as sent its option's."""
+    paragraph, as worded today, is in the prompt the run recorded (whether or not the run
+    recorded choosing it: a run that chose none was sent the default's); LINE_DRAWING_PROMPT
+    when today's line-drawing paragraph is; otherwise EARLIER_PROMPT. A run that recorded no
+    prompt counts as sent its option's."""
     if case["tool"] != "improve_quality":
         return None
     option = (run.get("params") or {}).get(OPTION_PARAM)
@@ -449,9 +450,9 @@ def prompted_option(case, run):
     if not sent:
         return option
     source = TOOLS_REGISTRY.read_text(encoding="utf-8")
-    paragraph = option_paragraphs(source).get(option or "")
-    if paragraph and paragraph in sent:
-        return option
+    found = [name for name, paragraph in option_paragraphs(source).items() if paragraph in sent]
+    if found:
+        return found[0]
     drawing = line_drawing_paragraph(source)
     return LINE_DRAWING_PROMPT if drawing and drawing in sent else EARLIER_PROMPT
 

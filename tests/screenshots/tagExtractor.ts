@@ -158,6 +158,9 @@ export function extractTags({ table, hitTest }: ExtractionInput): ExtractionResu
         candidates.map(match).find((ids) => ids.length) ?? [];
       let ids = first([direct, el.textContent, html.innerText, ...textNodes]);
       let target: Element = el;
+      // The host can add a sentence to a tooltip ("Image container on the page is 10 x 20.
+      // Upscale the ..."), so a tooltip's first sentence may be the string on its own.
+      if (!ids.length && el.closest("[role=tooltip]")) ids = match(direct.split(". ")[0]);
       if (!ids.length) {
         // Text split across inline elements (a bold word, a link) lives in the parent.
         let ancestor: Element | null = el.parentElement;
@@ -184,9 +187,15 @@ export function extractTags({ table, hitTest }: ExtractionInput): ExtractionResu
         consider(id, input.placeholder, "placeholder", control);
       }
     }
+    // MUI puts a closed tooltip's text in its trigger's title or aria-label. An icon button
+    // has no text of its own, so its tag is the best place for that string. A menu row shows
+    // its own text, and the picture does not show the tooltip until it opens; then the
+    // tooltip's own text gets the tag.
+    const isMenuRowWithText =
+      !!el.closest("[role=menuitem], [role=option]") && !!normalize(el.textContent);
     for (const attr of ["title", "aria-label"]) {
       const value = el.getAttribute(attr);
-      if (!value) continue;
+      if (!value || isMenuRowWithText) continue;
       for (const id of match(value)) consider(id, value, "label", control);
     }
     const alt = el.getAttribute("alt");

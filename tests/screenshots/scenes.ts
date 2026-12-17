@@ -147,9 +147,24 @@ export const SCENES: Scene[] = [
       await page.getByTestId("tool-model-picker-custom").click();
       await expect(page.getByText("Local Dummy (No AI)")).toBeVisible();
     },
-    // The quality levels live in a dropdown inside the menu.
-    after: (page, capture) =>
-      captureDropdowns(page, page.locator('[role="presentation"], [role="menu"]'), capture),
+    after: async (page, capture) => {
+      // The quality levels live in a dropdown inside the menu.
+      await captureDropdowns(page, page.locator('[role="presentation"], [role="menu"]'), capture);
+      // A model's description shows only while the pointer rests on its row. Its MUI
+      // Tooltip also puts the text in the row's aria-label. Translators do not get the
+      // Local Dummy's description, so it needs no picture.
+      const described = page
+        .getByRole("menuitem")
+        .filter({ hasNotText: "Local Dummy" })
+        .locator("[aria-label]");
+      await expect(described.first()).toBeVisible();
+      for (const [i, row] of (await described.all()).entries()) {
+        const description = (await row.getAttribute("aria-label")) ?? "";
+        await row.hover();
+        await expect(page.getByRole("tooltip").filter({ hasText: description })).toBeVisible();
+        await capture(`tooltip-${i + 1}`);
+      }
+    },
   },
   {
     name: "settings-dialog",

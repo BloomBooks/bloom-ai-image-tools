@@ -158,6 +158,9 @@ export function extractTags({ table, hitTest }: ExtractionInput): ExtractionResu
         candidates.map(match).find((ids) => ids.length) ?? [];
       let ids = first([direct, el.textContent, html.innerText, ...textNodes]);
       let target: Element = el;
+      // The host can add a sentence to a tooltip ("Image container on the page is 10 x 20.
+      // Upscale the ..."), so a tooltip's first sentence may be the string on its own.
+      if (!ids.length && el.closest("[role=tooltip]")) ids = match(direct.split(". ")[0]);
       if (!ids.length) {
         // Text split across inline elements (a bold word, a link) lives in the parent.
         let ancestor: Element | null = el.parentElement;

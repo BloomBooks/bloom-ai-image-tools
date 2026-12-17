@@ -6,6 +6,7 @@ const table = {
   "Model.A.Description": "Good with small details.",
   "Model.B.Description": "Good for changing an image.",
   "Option.C.Description": "Makes the picture larger.",
+  ContainerTooltip: "Image container on the page is {0} x {1}",
   Close: "Close",
 };
 
@@ -25,4 +26,16 @@ test("a menu row's tooltip text is tagged only while its tooltip is open", async
     "Close via label",
     "Model.B.Description via text",
   ]);
+});
+
+test("a tooltip is tagged when the host adds a sentence to its string", async ({ page }) => {
+  const text =
+    "Image container on the page is 1063 x 1417. Upscale the existing 492 x 700 image to 1063 x 1417.";
+  await page.setContent(`<p>${text}</p><div role="tooltip" id="tip">${text}</div>`);
+
+  const { tags } = await page.evaluate(extractTags, { table, hitTest: true });
+
+  expect(tags.map((tag) => tag.id)).toEqual(["ContainerTooltip"]);
+  const tip = (await page.locator("#tip").boundingBox())!;
+  expect(tags[0].y).toBe(Math.round(tip.y));
 });

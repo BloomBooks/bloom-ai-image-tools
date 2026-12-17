@@ -1,10 +1,9 @@
 /**
- * What kind of picture the Improve Quality tool is looking at, which decides
- * the prompt it sends. Two kinds only: a black-and-white line drawing, which
- * gets restored (paper whitened, lines brought back to solid ink, specks
- * removed), and everything else, which is only scaled up and cleaned of
- * compression damage, because on a painting or a photo a cream background
- * and soft edges cannot be told from damage.
+ * What kind of picture the Improve Quality tool is looking at, which helps
+ * decide the prompt it sends. Two kinds only: a black-and-white line drawing,
+ * which the options that clean a picture up turn into solid black ink on white
+ * paper, and everything else, where a cream background or soft edges may be
+ * part of the picture.
  *
  * The check is a histogram over a small copy of the pixels: a line drawing is
  * nearly all near-neutral in hue, mostly light, with few midtones. It runs in

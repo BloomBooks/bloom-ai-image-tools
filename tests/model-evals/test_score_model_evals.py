@@ -103,6 +103,8 @@ class JudgeRequest(unittest.TestCase):
         self.assertEqual(prompted_option(iq, sharpen), "Just sharpen")
         recreate = {"params": {"changeAmount": "Recreate"}, "promptUsed": drawing + " More."}
         self.assertEqual(prompted_option(iq, recreate), LINE_DRAWING_PROMPT)
+        redrawn = {"params": {"changeAmount": "Recreate"}, "promptUsed": paragraphs["Recreate"] + "\n\nThis is a line drawing."}
+        self.assertEqual(prompted_option(iq, redrawn), "Recreate")
         reworded = {"params": {"changeAmount": "Recreate"}, "promptUsed": "Make this picture again, nicely."}
         self.assertEqual(prompted_option(iq, reworded), EARLIER_PROMPT)
         self.assertEqual(prompted_option(iq, {"params": {"changeAmount": "Recreate"}}), "Recreate")

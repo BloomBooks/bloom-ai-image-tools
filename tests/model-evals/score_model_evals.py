@@ -425,15 +425,14 @@ def option_paragraphs(source):
 
 
 def line_drawing_paragraph(source):
-    """The paragraph Improve Quality sends a line drawing: the string that its promptTemplate
-    in tools-registry.ts picks when the pixel check says "line-art"."""
-    m = re.search(r'=== "line-art" && change !== IMPROVE_QUALITY_SHARPEN\s*\?(?:\s*//[^\n]*)*\s*"((?:[^"\\]|\\.)*)"', source)
+    """The paragraph Sharpen and clean up sends a line drawing
+    (CLEAN_UP_LINE_DRAWING_PROMPT in tools-registry.ts)."""
+    m = re.search(r'^const CLEAN_UP_LINE_DRAWING_PROMPT =\s*"((?:[^"\\]|\\.)*)"', source, re.M)
     return json.loads(f'"{m.group(1)}"') if m else None
 
 
 # The groups of Improve Quality runs that were sent no option's paragraph: the line-drawing
-# prompt (which Sharpen and clean up and Recreate send a picture the pixel check calls a line
-# drawing), or a prompt worded as it no longer is.
+# prompt (which Sharpen and clean up sends a picture the pixel check calls a line drawing), or a prompt worded as it no longer is.
 LINE_DRAWING_PROMPT = "line-drawing prompt"
 EARLIER_PROMPT = "an earlier prompt"
 

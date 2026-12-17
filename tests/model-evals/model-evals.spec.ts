@@ -3,13 +3,11 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { resetImageToolsPersistence, setOpenRouterApiKey } from "../playwright_helpers";
-import { RESOLVED_IMAGE_KIND_PARAM } from "../../lib/imageKind";
 import { LOCAL_DUMMY_MODEL_ID } from "../../lib/localModels";
 import { IMPROVE_QUALITY_TOOL_ID } from "./manager/shared/caseModel";
 import {
   IMPROVE_QUALITY_OPTION_PARAM,
   jobLabel,
-  optionsWithDistinctPrompts,
   runFolderName,
   runsOfCase,
 } from "./manager/shared/runModel";
@@ -39,10 +37,7 @@ import {
 //
 // An Improve Quality case whose params do not set How Much to Do (changeAmount)
 // runs once with each of its options, in the menu's order (runsOfCase in
-// manager/shared/runModel.ts). When the app's pixel check (lib/imageKind.ts),
-// run in the page before anything is queued, calls its picture a line drawing,
-// the case runs only the options whose prompts for a line drawing differ
-// (optionsWithDistinctPrompts), since the others send the same prompt.
+// manager/shared/runModel.ts).
 //
 // One page runs every (case, option, model, repeat), with MODEL_EVAL_CONCURRENCY
 // of them (default 2) in flight at once. Before it starts any it prints
@@ -205,45 +200,16 @@ type Job = {
 // The How Much to Do options, in the menu's order, from the app that the page
 // runs. The registry imports .json5 files, which only the dev server can load,
 // so the spec cannot import it itself.
-// With each, the prompt the tool sends a line drawing on that option.
-const readImproveQualityOptions = (
-  page: Page,
-): Promise<{ option: string; lineDrawingPrompt: string }[]> =>
+const readImproveQualityOptions = (page: Page): Promise<string[]> =>
   page.evaluate(
-    async ({ toolId, param, kindParam }) => {
+    async ({ toolId, param }) => {
       const registry = "/components/tools/tools-registry.ts";
       const { TOOLS } = await import(/* @vite-ignore */ registry);
       const tool = TOOLS.find((t: { id: string }) => t.id === toolId);
-      const options: string[] =
-        tool?.parameters.find((p: { name: string }) => p.name === param)?.options ?? [];
-      return options.map((option) => ({
-        option,
-        lineDrawingPrompt: tool.promptTemplate({ [kindParam]: "line-art", [param]: option }),
-      }));
+      return tool?.parameters.find((p: { name: string }) => p.name === param)?.options ?? [];
     },
-    {
-      toolId: IMPROVE_QUALITY_TOOL_ID,
-      param: IMPROVE_QUALITY_OPTION_PARAM,
-      kindParam: RESOLVED_IMAGE_KIND_PARAM,
-    },
+    { toolId: IMPROVE_QUALITY_TOOL_ID, param: IMPROVE_QUALITY_OPTION_PARAM },
   );
-
-// The Improve Quality cases whose picture the app's pixel check calls a line
-// drawing. The page imports the check from the dev server, the same module the
-// app runs.
-const findLineDrawings = async (page: Page): Promise<Set<string>> => {
-  const found = new Set<string>();
-  for (const evalCase of cases) {
-    if (evalCase.tool !== IMPROVE_QUALITY_TOOL_ID || !evalCase.image) continue;
-    const kind = await page.evaluate(
-      async ([moduleUrl, dataUrl]) =>
-        (await import(/* @vite-ignore */ moduleUrl)).detectImageKind(dataUrl),
-      ["/lib/imageKind.ts", fixtureDataUrl(evalCase.image)],
-    );
-    if (kind === "line-art") found.add(evalCase.id);
-  }
-  return found;
-};
 
 const labelOf = (job: Job) => jobLabel(job.evalCase.id, job.modelId, job.rep, job.option);
 
@@ -387,19 +353,12 @@ test.describe("model evals", () => {
       .poll(() => page.evaluate(() => typeof (window as any).__bloomModelEvalRun))
       .toBe("function");
 
-    const optionPrompts = await readImproveQualityOptions(page);
-    const improveQualityOptions = optionPrompts.map((o) => o.option);
-    const lineDrawingOptions = optionsWithDistinctPrompts(
-      improveQualityOptions,
-      (option) => optionPrompts.find((o) => o.option === option)!.lineDrawingPrompt,
-    );
+    const improveQualityOptions = await readImproveQualityOptions(page);
     if (!improveQualityOptions.length)
       throw new Error("The app's Improve Quality tool has no How Much to Do options");
-    const lineDrawings = await findLineDrawings(page);
     const jobs: Job[] = [];
     for (const evalCase of cases) {
-      const options = lineDrawings.has(evalCase.id) ? lineDrawingOptions : improveQualityOptions;
-      for (const { params, option } of runsOfCase(evalCase, options)) {
+      for (const { params, option } of runsOfCase(evalCase, improveQualityOptions)) {
         for (const modelId of models) {
           for (let rep = 1; rep <= repeat; rep += 1)
             jobs.push({ evalCase, modelId, rep, params, option });

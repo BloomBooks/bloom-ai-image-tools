@@ -34,7 +34,6 @@ import {
 import {
   cheapestNearBest,
   JUDGE_MARGIN,
-  optionsWithDistinctPrompts,
   estimateCost,
   mergeRating,
   parseRating,
@@ -68,7 +67,6 @@ import {
   scorerOwnResult,
 } from "../server/runs";
 import { runModelName, typedTexts } from "../client/reviewParts";
-import { optionsToRun } from "../client/lineDrawings";
 import { loupeView } from "../client/Magnifier";
 import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
 import {
@@ -1351,17 +1349,6 @@ describe("running each How Much to Do option", () => {
       { params: { prompt: "x" }, option: null },
     ]);
   });
-
-  it("runs a line drawing once per option whose prompt for a line drawing differs", () => {
-    const iq = { tool: "improve_quality", params: {} };
-    expect(
-      runsOfCase(iq, optionsToRun("drawing", new Set(["drawing"]))).map((r) => r.option),
-    ).toEqual(["Just sharpen", "Sharpen and clean up"]);
-    expect(runsOfCase(iq, optionsToRun("photo", new Set(["drawing"]))).length).toBe(options.length);
-    expect(
-      optionsWithDistinctPrompts(["a", "b", "c", "d"], (o) => (o === "a" ? "x" : "y")),
-    ).toEqual(["a", "b"]);
-  });
 });
 
 describe("the groups of an Improve Quality case's results", () => {
@@ -1408,10 +1395,13 @@ describe("the groups of an Improve Quality case's results", () => {
           }),
         ),
       ).toBe(option);
-    // A line drawing sends its own paragraph whatever the option.
-    expect(
-      headingOf(tool.promptTemplate({ changeAmount: "Recreate", resolvedImageKind: "line-art" })),
-    ).toBe(LINE_DRAWING_HEADING);
+    const headingForDrawing = (option: string) =>
+      headingOf(tool.promptTemplate({ changeAmount: option, resolvedImageKind: "line-art" }));
+    expect(improveQualityOptions().map(headingForDrawing)).toEqual([
+      "Just sharpen",
+      LINE_DRAWING_HEADING,
+      "Recreate",
+    ]);
   });
 
   it("splits a prompt at its first blank line and evens out its spaces", () => {

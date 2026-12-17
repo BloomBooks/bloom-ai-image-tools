@@ -70,10 +70,8 @@ const NO_UNREQUESTED_TEXT_INSTRUCTION =
 
 /**
  * How much Improve Quality may change a picture. Each option's value picks its
- * prompt paragraph below. On a picture that the pixel check calls a line
- * drawing, Sharpen and clean up and Recreate send the line-drawing prompt
- * instead; Just sharpen always sends its own, so it never cleans up a picture
- * that the check took for a line drawing.
+ * prompt paragraph below, unless the pixel check calls the picture a line
+ * drawing and IMPROVE_QUALITY_LINE_DRAWING_PROMPTS has another.
  */
 const IMPROVE_QUALITY_CHANGE_PARAM = "changeAmount";
 const IMPROVE_QUALITY_SHARPEN = "Just sharpen";
@@ -92,9 +90,31 @@ const IMPROVE_QUALITY_CHANGE_PROMPTS: Record<string, string> = {
     "This picture may be a poor copy: a scan or photo of a printed page, or a small, blurry or rough file. Make a new, high-quality version of it, as it would look if it had been made again with care, in the same medium and style: draw its lines, edges, shading and color cleanly and crisply. You may change how every stroke and surface is drawn, but keep every subject, pose, face, expression and object as it is, in the same place, and keep the composition and framing. Do not add, remove or reinterpret anything: where part of the picture is unclear, keep it unclear rather than guessing what it shows.",
 };
 
-/** The kind the run path settled on; anything but a line drawing counts as "other". */
-const improveQualityKind = (params: Record<string, string>) =>
-  params[RESOLVED_IMAGE_KIND_PARAM]?.trim() === "line-art" ? "line-art" : "other";
+// Measured against a clean drawing degraded into an old scan: this keeps every
+// line in place and clears paper and specks, where "finish this drawing"
+// wording redraws the strokes.
+const CLEAN_UP_LINE_DRAWING_PROMPT =
+  "Restore this drawing to the condition it was in when the artist made it. This is an old printed or scanned copy: the paper has yellowed and picked up dust, stains, and specks, and the ink has faded, thinned, and broken up. None of that is part of the artwork. Bring every line back to the solid black ink it was originally drawn in, on clean white paper, and remove every speck, stain, and mark that the artist did not draw. Keep every deliberate stroke exactly as the artist made it: the same lines in the same places, with the same weight and character, the same composition, the same perspective, and the same framing. It stays a line drawing in the original's colors: a drawing in one color stays in that one color, with no hue introduced, no shapes filled, and no shading into solid volumes. Do not redraw, tidy, simplify, or add anything, and do not smooth away hatching or texture that the artist drew.";
+
+/**
+ * Follows Recreate's paragraph for a line drawing. Without its first sentence
+ * the model keeps the yellowed or tinted paper of a scan, as part of the
+ * picture's style; without its last, it drops the numbers from a diagram. A
+ * paragraph of its own, because the model evals tell which option a run used by
+ * the prompt's first paragraph.
+ */
+const RECREATE_LINE_DRAWING_INSTRUCTION =
+  "This is a line drawing: draw it in solid black ink on clean white paper, with no paper color, grain, specks or stains, and no color or fill added. Keep any lettering and numbers that are in it.";
+
+/**
+ * What an option sends a line drawing in place of its own paragraph. Just
+ * sharpen has none, so it never cleans up a picture that the pixel check took
+ * for a line drawing.
+ */
+const IMPROVE_QUALITY_LINE_DRAWING_PROMPTS: Record<string, string> = {
+  [IMPROVE_QUALITY_CLEAN_UP]: CLEAN_UP_LINE_DRAWING_PROMPT,
+  [IMPROVE_QUALITY_REDRAW]: `${IMPROVE_QUALITY_CHANGE_PROMPTS[IMPROVE_QUALITY_REDRAW]}\n\n${RECREATE_LINE_DRAWING_INSTRUCTION}`,
+};
 
 /** The chosen How Much to Do option, or Sharpen and clean up when the params name none we know. */
 const improveQualityChange = (params: Record<string, string>) => {
@@ -430,9 +450,7 @@ export const ALL_TOOLS: ToolDefinition[] = (
     },
     {
       // One tool whose prompt follows the How Much to Do choice and the kind of
-      // picture it is given: Just sharpen's paragraph on any picture; otherwise a
-      // line-drawing cleanup for a line drawing, or for any other picture the
-      // paragraph the choice names (Sharpen and clean up, Recreate).
+      // picture it is given (see IMPROVE_QUALITY_CHANGE_PARAM).
       // The run path checks each image's pixels for a line drawing
       // (lib/imageKind.ts); the user is not asked.
       id: "improve_quality",
@@ -445,8 +463,6 @@ export const ALL_TOOLS: ToolDefinition[] = (
       icon: HdOutlinedIcon,
       parameters: [
         {
-          // On a line drawing, Sharpen and clean up and Recreate send the same
-          // line-drawing prompt (IMPROVE_QUALITY_CHANGE_PROMPTS).
           name: IMPROVE_QUALITY_CHANGE_PARAM,
           label: "How Much to Do",
           type: "select",
@@ -477,20 +493,16 @@ export const ALL_TOOLS: ToolDefinition[] = (
         },
       ],
       // Recreate remakes every stroke, which the "must stay exactly as it is"
-      // sentence would forbid. A line drawing gets the line-drawing prompt instead.
+      // sentence would forbid.
       omitPreserveInEdit: (params: Record<string, string>) =>
-        improveQualityKind(params) === "other" &&
         improveQualityChange(params) === IMPROVE_QUALITY_REDRAW,
       promptTemplate: (params: Record<string, string>) => {
         // Filled by the run path from its check of the picture's pixels.
+        const isLineDrawing = params[RESOLVED_IMAGE_KIND_PARAM]?.trim() === "line-art";
         const change = improveQualityChange(params);
         const parts = [
-          improveQualityKind(params) === "line-art" && change !== IMPROVE_QUALITY_SHARPEN
-            ? // Measured against a clean drawing degraded into an old scan: this
-              // keeps every line in place and clears paper and specks, where
-              // "finish this drawing" wording redraws the strokes.
-              "Restore this drawing to the condition it was in when the artist made it. This is an old printed or scanned copy: the paper has yellowed and picked up dust, stains, and specks, and the ink has faded, thinned, and broken up. None of that is part of the artwork. Bring every line back to the solid black ink it was originally drawn in, on clean white paper, and remove every speck, stain, and mark that the artist did not draw. Keep every deliberate stroke exactly as the artist made it: the same lines in the same places, with the same weight and character, the same composition, the same perspective, and the same framing. It stays a line drawing in the original's colors: a drawing in one color stays in that one color, with no hue introduced, no shapes filled, and no shading into solid volumes. Do not redraw, tidy, simplify, or add anything, and do not smooth away hatching or texture that the artist drew."
-            : IMPROVE_QUALITY_CHANGE_PROMPTS[change],
+          (isLineDrawing && IMPROVE_QUALITY_LINE_DRAWING_PROMPTS[change]) ||
+            IMPROVE_QUALITY_CHANGE_PROMPTS[change],
         ];
         // Both filled by the run path, which is the only place that knows the
         // resolved pixel target (the selector stores a tier token). A

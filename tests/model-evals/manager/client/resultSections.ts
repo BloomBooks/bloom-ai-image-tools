@@ -22,7 +22,7 @@ export interface ResultSection {
   paragraph: string | null;
 }
 
-export const LINE_DRAWING_HEADING = "Line drawing (the option makes no difference)";
+export const LINE_DRAWING_HEADING = "Line-drawing prompt";
 export const EARLIER_PROMPT_HEADING = "An earlier prompt";
 export const NO_PROMPT_HEADING = "No prompt recorded";
 
@@ -51,8 +51,9 @@ export const improveQualityOptions = (): string[] =>
  * Much to Do option in the menu's order, each holding the runs whose prompt
  * starts with the paragraph that the tool's template gives today for that
  * option on a picture that is not a line drawing; then the runs that sent the
- * line-drawing paragraph; then runs whose prompt matches none of today's
- * paragraphs; then runs that recorded no prompt.
+ * line-drawing paragraph, which Sharpen and clean up sends a line drawing;
+ * then runs whose prompt matches none of today's paragraphs; then runs that
+ * recorded no prompt.
  */
 export const resultSectionsOf = (toolId: string): ResultSection[] | null => {
   if (toolId !== IMPROVE_QUALITY_TOOL_ID) return null;

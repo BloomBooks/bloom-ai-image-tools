@@ -242,14 +242,25 @@ describe("ethnicity tool prompt", () => {
       expect(prompt({ resolvedImageKind: "other", changeAmount: "constructor" })).toBe(cleanUp);
     });
 
-    it("gives a line drawing the line-drawing prompt, except on Just sharpen", () => {
+    it("gives a line drawing the line-drawing prompt on Sharpen and clean up only", () => {
       const [sharpen, cleanUp, recreate] = ["Just sharpen", "Sharpen and clean up", "Recreate"].map(
         (choice) => prompt({ resolvedImageKind: "line-art", changeAmount: choice }),
       );
-      expect(cleanUp).toContain("Restore this drawing to the condition it was in");
+      const LINE_DRAWING_OPENING = "Restore this drawing to the condition it was in";
+      expect(cleanUp.startsWith(LINE_DRAWING_OPENING)).toBe(true);
       expect(cleanUp).toContain(PRESERVE);
-      expect(recreate).toBe(cleanUp);
+      expect(recreate).not.toContain(LINE_DRAWING_OPENING);
       expect(sharpen).toBe(prompt({ resolvedImageKind: "other", changeAmount: "Just sharpen" }));
+    });
+
+    it("redraws a line drawing on Recreate, asking for black ink on white paper", () => {
+      const BLACK_ON_WHITE = "solid black ink on clean white paper";
+      const other = prompt({ resolvedImageKind: "other", changeAmount: "Recreate" });
+      const drawing = prompt({ resolvedImageKind: "line-art", changeAmount: "Recreate" });
+      expect(drawing.split("\n\n")[0]).toBe(other.split("\n\n")[0]);
+      expect(drawing).toContain(BLACK_ON_WHITE);
+      expect(drawing).not.toContain(PRESERVE);
+      expect(other).not.toContain(BLACK_ON_WHITE);
     });
 
     it("leaves the must-stay-exactly sentence off Recreate only", () => {

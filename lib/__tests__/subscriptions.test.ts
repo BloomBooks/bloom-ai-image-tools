@@ -10,7 +10,12 @@ import {
   saveChosenConnection,
 } from "../connections";
 import { createHttpSubscriptionHost } from "../httpSubscriptionHost";
-import { getModelInfoById, getToolModelOptions, resolveToolModelId } from "../modelsCatalog";
+import {
+  getModelInfoById,
+  getToolModelOptions,
+  isPlanWeakAtTool,
+  resolveToolModelId,
+} from "../modelsCatalog";
 import {
   type ISubscriptionHost,
   SubscriptionError,
@@ -56,16 +61,25 @@ describe("the engines that a tool offers", () => {
     expect(ids("generate_image").length).toBeGreaterThan(1);
   });
 
-  it("are only the plan's own, on the tools that allow its family", () => {
+  it("are only the plan's own, on the tools that its family can do", () => {
     setPlanInUse("google");
     expect(ids("generate_image")).toEqual([GOOGLE]);
-    // Improve Quality allows only GPT Image 2.5, and Make GIF does not allow it.
-    expect(ids("improve_quality")).toEqual([]);
+    // OpenRouter's menu leaves Google's model out of this one, where it does poorly.
+    expect(ids("improve_quality")).toEqual([GOOGLE]);
     expect(ids("make_gif")).toEqual([GOOGLE]);
     setPlanInUse("chatgpt");
     expect(ids("generate_image")).toEqual([CHATGPT]);
     expect(ids("improve_quality")).toEqual([CHATGPT]);
     expect(ids("make_gif")).toEqual([]);
+  });
+
+  it("come with a warning only on a plan that does the tool's job poorly", () => {
+    const isWeak = (toolId: string) => isPlanWeakAtTool(tool(toolId));
+    expect(isWeak("improve_quality")).toBe(false);
+    setPlanInUse("google");
+    expect(["improve_quality", "coloring_book", "custom"].map(isWeak)).toEqual([true, true, false]);
+    setPlanInUse("chatgpt");
+    expect(isWeak("improve_quality")).toBe(false);
   });
 
   it("never give a tool an OpenRouter model while a plan is in use", () => {

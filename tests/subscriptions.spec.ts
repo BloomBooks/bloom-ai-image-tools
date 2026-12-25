@@ -306,16 +306,16 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expect(resultImage(page)).toBeVisible({ timeout: 20_000 });
   expect(calls("agy-calls.jsonl")).toHaveLength(1);
 
-  // Google has no engine for this tool, and OpenRouter, with its key, must not stand in for it.
+  // Google does this tool's job poorly, which it says, and OpenRouter must not stand in for it.
   await page.getByRole("button", { name: /Enhance/i }).click();
   await page.getByText("Improve Quality", { exact: true }).click();
   const improveQuality = page.locator('[data-tool-id="improve_quality"]');
-  await expect(improveQuality.getByTestId("connection-problem")).toBeVisible();
-  await expect(improveQuality.getByRole("button", { name: "Go", exact: true })).toHaveCount(0);
-  await shot(page, "14-no-engine-on-google");
+  await expect(improveQuality.getByTestId("weak-plan-warning")).toBeVisible();
+  await expect(improveQuality.getByTestId("connection-problem")).toHaveCount(0);
+  await shot(page, "14-weak-on-google");
   // With the settings closed, not even the credits are looked at.
   expect(askedOpenRouter).toEqual([]);
-  await improveQuality.getByRole("button", { name: "Open settings" }).click();
+  await openSettings(page);
   // The settings show the credits though a plan is in use.
   const openRouterCard = connectionCard(page, "openrouter");
   const keyBar = openRouterCard.getByRole("progressbar", { name: "This key's limit" });
@@ -327,8 +327,17 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await radio(page, "chatgpt").check();
   await shot(page, "15-chatgpt-chosen");
   await closeSettings(page);
-  await expect(improveQuality.getByTestId("connection-problem")).toHaveCount(0);
+  await expect(improveQuality.getByTestId("weak-plan-warning")).toHaveCount(0);
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your ChatGPT plan");
+
+  // ChatGPT cannot do this tool's job at all, so there is nothing to press but the way out.
+  await page.getByRole("button", { name: "Games", exact: true }).click();
+  await page.getByText("Make GIF", { exact: true }).click();
+  const makeGif = page.locator('[data-tool-id="make_gif"]');
+  await expect(makeGif.getByTestId("connection-problem")).toBeVisible();
+  await expect(makeGif.getByRole("button", { name: "Go", exact: true })).toHaveCount(0);
+  await makeGif.getByRole("button", { name: "Open settings" }).click();
+  await closeSettings(page);
 
   // The choice is there after a reload, and still nothing has gone to OpenRouter.
   expect(askedForWork(askedOpenRouter)).toEqual([]);

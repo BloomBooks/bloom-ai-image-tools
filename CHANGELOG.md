@@ -15,10 +15,17 @@
   them. Each card also says what is good about its connection and what the catch is. The choice is
   kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a
   host; it runs the programs on the developer's computer, and `BLOOM_AI_PLANS=off` turns that off.
+  Google's plan offers Improve Quality and Coloring Book with a warning that it is not good at them.
   An edit on a plan keeps its picture's shape. Without a `subscriptionHost`,
   nothing changes. New localization IDs: those that start with `AiImageEditor.Plan.` or
   `AiImageEditor.Connection.`, `AiImageEditor.Welcome.Plans`, and the descriptions of the two new
   models.
+
+- Coloring Book fills the page with the drawing
+
+  Before this change, a picture with plain sky above its characters became a page with a wide blank
+  area there, because the sky was dropped and the layout kept. The drawing is now enlarged and
+  centered. A scene that already fills the picture keeps its layout.
 
 - The header's label "AI image generator credits" is now "OpenRouter Credits"
 

@@ -24,13 +24,15 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Connection.Google.Good":
     "This is a good way to try out the tools at no extra cost.",
   "AiImageEditor.Connection.Google.Catch":
-    "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools are not available.",
+    "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools do not work well.",
   "AiImageEditor.Connection.OpenRouter.Good":
     "This lets you use the newest and best image models from both OpenAI and Google, with every tool.",
   "AiImageEditor.Connection.OpenRouter.Catch": "You pay for each image, usually 1 to 4 US cents.",
   "AiImageEditor.Connection.InUse": "In use",
   "AiImageEditor.Connection.Introduction":
     "Choose what the tools make images with. You can set up more than one. Only the one that you choose here is used, and you can change it whenever you like.",
+  "AiImageEditor.Connection.WeakAtTool":
+    "{0} is not good at this task. For better results, use another connection.",
   "AiImageEditor.Connection.NoEngine":
     "This tool needs an engine that your {0} plan does not have. To run it, choose another connection.",
   "AiImageEditor.Connection.NotReady":

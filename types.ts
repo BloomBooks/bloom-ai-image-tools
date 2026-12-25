@@ -291,6 +291,12 @@ export interface ToolDefinition {
    * (e.g. a model that produces bad results for this specific task).
    */
   disallowedModelIds?: string[];
+  /**
+   * Models that can do this tool's job, but not well. OpenRouter's menu leaves them out, since it
+   * has better ones. A plan of the same family still offers the tool, with a warning, because
+   * there the choice is this model or nothing.
+   */
+  weakModelIds?: string[];
   editImage?: boolean; // Defaults to true; false means tool generates without editing a base image
   /**
    * Tool runs entirely in the browser with no OpenRouter call (e.g. PDF page

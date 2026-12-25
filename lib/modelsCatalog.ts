@@ -22,7 +22,12 @@ import {
   snapToOpenAiImageSize,
 } from "./imageSizes";
 import type { TokenPricing } from "./imageCostEstimate";
-import { getPlanInUse, getSubscriptionModel, SUBSCRIPTION_MODELS } from "./subscriptionModels";
+import {
+  getPlanInUse,
+  getSubscriptionModel,
+  SUBSCRIPTION_MODELS,
+  type SubscriptionModelInfo,
+} from "./subscriptionModels";
 
 export const MODEL_CATALOG: ModelInfo[] = (() => {
   try {
@@ -332,6 +337,15 @@ const DEFAULT_TOOL_MODEL_IDS = MODEL_CATALOG.filter(
   (model) => model.id !== LOCAL_DUMMY_MODEL_ID,
 ).map((model) => model.id);
 
+const isFamilyWeak = (tool: ToolDefinition, model: SubscriptionModelInfo) =>
+  Boolean(tool.weakModelIds?.includes(model.sameFamilyAs));
+
+/** Whether the plan in use can run this tool, but does its job poorly. */
+export const isPlanWeakAtTool = (tool: ToolDefinition): boolean =>
+  SUBSCRIPTION_MODELS.some(
+    (model) => model.subscriptionProvider === getPlanInUse() && isFamilyWeak(tool, model),
+  );
+
 // Raw set of model ids a tool may run on (base list minus disallowed), in base
 // order and limited to ids that exist in the catalog. Unordered with respect to
 // recommendations — getToolModelOptions applies the default-first ordering.
@@ -345,12 +359,14 @@ const getAllowedModelIds = (tool: ToolDefinition): string[] => {
     seen.add(id);
     ids.push(id);
   });
-  // On a plan there is only that plan's model, and only for a tool that allows its family. Not
+  // On a plan there is only that plan's model, and only for a tool that its family can do. Not
   // the dummy either: a tool left on it would then make no real images on the plan.
   const plan = getPlanInUse();
   if (plan) {
     return SUBSCRIPTION_MODELS.filter(
-      (model) => model.subscriptionProvider === plan && ids.includes(model.sameFamilyAs),
+      (model) =>
+        model.subscriptionProvider === plan &&
+        (ids.includes(model.sameFamilyAs) || isFamilyWeak(tool, model)),
     ).map((model) => model.id);
   }
   // The dummy model is only present in the catalog on localhost (see

@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
 import type {
   BatchRunState,
@@ -52,6 +53,7 @@ import {
   resolveToolModelId,
   type SizeOption,
   snapPixelsForModel,
+  isPlanWeakAtTool,
 } from "../../lib/modelsCatalog";
 import { formatPixelSize, type PixelSize } from "../../lib/imageSizes";
 import {
@@ -74,7 +76,9 @@ import { buildUpscaleOptions, planScaleUp, type UpscaleHostTarget } from "../../
 import { ToolModelPicker } from "./ToolModelPicker";
 import { DescribedMenuItem } from "./DescribedMenuItem";
 import { getHighContrastScrollbarStyles, theme } from "../../themes";
-import { kWarningColor } from "../materialUITheme";
+import { PLAN_NAMES } from "../describeSubscriptionError";
+import { getPlanInUse } from "../../lib/subscriptionModels";
+import { kCautionColor, kWarningColor } from "../materialUITheme";
 import { useL10n } from "../../lib/localization";
 import {
   toolActionButtonLabel,
@@ -1180,6 +1184,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
     const blockedByPlaygroundMode = !!playgroundMode;
     const toolModelId = resolveToolModelId(tool, modelByTool);
     const requiresOpenRouter = toolRunCallsOpenRouter(tool, toolModelId);
+    const planInUse = getPlanInUse();
     const connectionProblem = isSelected ? (describeConnectionProblem?.(tool) ?? null) : null;
     const referenceConstraints = getReferenceConstraints(tool.referenceImages);
     const needsReference = referenceConstraints.min > referenceImageCount;
@@ -1350,6 +1355,18 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
               })()}
 
               <Stack spacing={1.5}>
+                {planInUse && !connectionProblem && isPlanWeakAtTool(tool) && (
+                  <Stack direction="row" spacing={1} data-testid="weak-plan-warning">
+                    <WarningAmberIcon fontSize="small" sx={{ color: kCautionColor }} />
+                    <Typography variant="body2" sx={{ color: theme.colors.textPrimary }}>
+                      {l10n(
+                        "AiImageEditor.Connection.WeakAtTool",
+                        "{0} is not good at this task. For better results, use another connection.",
+                        PLAN_NAMES[planInUse],
+                      )}
+                    </Typography>
+                  </Stack>
+                )}
                 {connectionProblem && !isProcessing ? (
                   // First, because nothing else that the person does here would help.
                   <Stack spacing={1} alignItems="center" data-testid="connection-problem">

@@ -527,6 +527,9 @@ export const ALL_TOOLS: ToolDefinition[] = (
       // so the tool offers only this one.
       modelIds: ["openai/gpt-image-2.5-sunburst"],
       recommendedModelIds: ["openai/gpt-image-2.5-sunburst"],
+      // It keeps a picture's shape, but leaves ragged lines ragged, and its "Sharpen and clean up"
+      // of a tiny drawing was the drawing enlarged (2026-12-25).
+      weakModelIds: ["google/gemini-nano-banana-3"],
       allowBatch: true,
     },
     {
@@ -634,7 +637,8 @@ export const ALL_TOOLS: ToolDefinition[] = (
           COLORING_BOOK_COMPLEXITY_HINTS[DEFAULT_COLORING_BOOK_DIFFICULTY];
 
         const parts = [
-          "Re-render this image as a children's coloring book page. Preserve the exact composition, characters, and major recognizable objects while converting everything to clean black outlines on a white background.",
+          "Re-render this image as a children's coloring book page. Preserve the characters, their poses, the major recognizable objects, and how they are all arranged relative to each other, while converting everything to clean black outlines on a white background.",
+          "A background that is only color, such as a plain sky, leaves blank paper in a coloring page. When it would leave a wide blank area on any side, enlarge the whole drawing evenly and center it so that it fills the page, with a small margin on each side where the original cuts nothing off. Leave out nothing and add nothing to fill the space. Never complete what the original shows only in part: a figure whose legs are cut off by the bottom edge of the original must be cut off at the same place by the bottom edge of the page, its lines running all the way to that edge, with no feet or shoes drawn. When the scene already fills the page, keep its composition as it is.",
           `Difficulty: ${selectedDifficulty}. ${complexityHint}`,
           "Keep interior regions open and white for coloring. Do not use large solid black filled areas; use black only for outlines and small necessary detail accents.",
           "Art direction (Coloring Book Outline): Children's coloring book page, clean black outlines, white background, no shading, no greyscale, closed shapes for coloring, crisp vector-like lines.",
@@ -659,6 +663,7 @@ export const ALL_TOOLS: ToolDefinition[] = (
       // for a canvas of a different shape from the picture, it letterboxes with
       // solid bars as told, and no other model has been checked for that.
       modelIds: ["openai/gpt-image-2.5-sunburst"],
+      weakModelIds: ["google/gemini-nano-banana-3"],
       allowBatch: true,
     },
     {

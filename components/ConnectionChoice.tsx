@@ -12,12 +12,10 @@ import {
 import { useL10n } from "../lib/localization";
 import type { SubscriptionSetup } from "../lib/useSubscriptionStatuses";
 import { theme } from "../themes";
+import { kCautionColor } from "./materialUITheme";
 import { PLAN_NAMES } from "./describeSubscriptionError";
 import { LeftBar, type LeftBarProps } from "./LeftBar";
 import { PlanDetails } from "./SubscriptionPlans";
-
-/** Amber: the catch is worth knowing, but nothing is wrong. */
-const CATCH_COLOR = "#fbbf24";
 
 const NoteLine: React.FC<{ icon: React.ReactElement; text: string }> = ({ icon, text }) => (
   <Stack direction="row" spacing={1}>
@@ -82,7 +80,7 @@ export const ConnectionChoice: React.FC<
       ),
       catch: l10n(
         "AiImageEditor.Connection.Google.Catch",
-        "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools are not available.",
+        "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools do not work well.",
       ),
     },
     openrouter: {
@@ -182,7 +180,7 @@ export const ConnectionChoice: React.FC<
                     text={notes[id].good}
                   />
                   <NoteLine
-                    icon={<WarningAmberIcon fontSize="small" sx={{ color: CATCH_COLOR }} />}
+                    icon={<WarningAmberIcon fontSize="small" sx={{ color: kCautionColor }} />}
                     text={notes[id].catch}
                   />
                 </Stack>

@@ -96,6 +96,8 @@ export interface RunToolOnImageArgs {
   onPhase: (index: number) => void;
   /** Told about every OpenRouter response the run receives, its caption call included. */
   onOpenRouterResponse?: (record: OpenRouterResponseRecord) => void;
+  /** Called before each request for a picture; a throw stops the run (see EditImageOptions). */
+  beforeOpenRouterRequest?: () => void;
 }
 
 export interface RunToolOnImageResult {
@@ -154,6 +156,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     onProgressStart,
     onPhase,
     onOpenRouterResponse,
+    beforeOpenRouterRequest,
   } = args;
 
   const targetImageResolution =
@@ -369,6 +372,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     ...(asksForGif ? { outputFormat: "gif" as const } : {}),
     targetSlotPageLabel,
     onResponse: onOpenRouterResponse,
+    beforeRequest: beforeOpenRouterRequest,
   };
   const result = await editImage(
     sourceImages,

@@ -43,6 +43,29 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("beforeRequest", () => {
+  // One model for each of the two endpoints that editImage uses.
+  for (const model of [MODEL, "openai/gpt-image-2.5-sunburst"]) {
+    it(`is asked before each request for ${model}, and can stop the next one`, async () => {
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(jsonResponse({ ...emptyReply, data: [] })),
+      );
+      let asked = 0;
+      const beforeRequest = () => {
+        asked += 1;
+        if (asked === 2) throw new Error("No money left.");
+      };
+
+      await expect(editImage([], "draw", "key", model, { beforeRequest })).rejects.toThrow(
+        "No money left.",
+      );
+
+      expect(asked).toBe(2);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  }
+});
+
 describe("onResponse", () => {
   it("tells editImage's caller about every response, a retried empty one included", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(emptyReply));

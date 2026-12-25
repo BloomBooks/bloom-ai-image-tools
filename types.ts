@@ -456,6 +456,12 @@ export interface ImageRecordData {
    * info panel's Format row. Absent when the format was never determined.
    */
   sourceMime?: string | null;
+  /**
+   * What the slot showed when this result of a run without the window was made from it
+   * (IBloomHostBookImage.fingerprint). The host puts such a result into the book later, and can
+   * then tell whether somebody has changed the picture since.
+   */
+  sourceFingerprint?: string;
 }
 
 /** @deprecated Use ImageRecordData. */

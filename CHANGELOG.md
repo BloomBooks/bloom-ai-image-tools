@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A host can run the tools without showing the editor
+
+  Loaded with `?mode=bloom-headless`, the app shows no interface and puts
+  `window.bloomAiImageToolsHeadless` on the page. Through it, a host lists the tools that make one
+  picture from one picture, gets the estimated cost of a job, and runs the job with a limit on its
+  cost. The results go into the book's history as they do from the window. Before this change, a tool
+  could run only from the editor's window.
+
 - Improve Quality has a How Much to Do setting, and no longer asks what kind of picture it is
 
   Before this change, Improve Quality asked for the Image Kind (Line Drawing, Illustration or

@@ -58,6 +58,19 @@ const sidecarJsonFromRecord = (record: ImageRecord): string => {
   return JSON.stringify(sidecar);
 };
 
+/**
+ * Writes one new record into the book's history: its bytes, then its sidecar. For a
+ * run without the editor's window, which saves each picture as it arrives and has
+ * no other state to save.
+ */
+export const saveNewHistoryRecord = async (bridge: IBloomHostFiles, record: ImageRecord) => {
+  if (!isPersistableImageData(record.imageData)) {
+    throw new Error("Only a picture whose bytes are at hand can be added to history.");
+  }
+  await bridge.putFile(historyImageFile(record.id), record.imageData);
+  await bridge.putFile(historySidecarFile(record.id), sidecarJsonFromRecord(record));
+};
+
 /** A history item for which the host found no sidecar (e.g. a file dropped in by
  *  hand). Mirrors the folder backend's recovery defaults so it still shows up. */
 const buildRecoveredRecord = (image: IBloomHostHistoryImage): ImageRecord => ({

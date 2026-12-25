@@ -22,7 +22,7 @@ export const createStandInProviders = (folder: string, scriptsFolder: string): P
     createAntigravityProvider({
       locate: ifInstalled("installed-agy", "agy.mjs"),
       installer: () => program("installer.mjs"),
-      signInWindow: (window) => ({ ...window, env: process.env }),
+      signInWindow: (window) => ({ ...window, extraEnv: {} }),
       dataFolder: path.join(folder, "antigravity-cli"),
       scriptsFolder,
       signInPollMs: 200,

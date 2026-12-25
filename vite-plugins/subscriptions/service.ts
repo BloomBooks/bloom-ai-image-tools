@@ -1,18 +1,22 @@
 import { randomUUID } from "node:crypto";
 import type { SubscriptionImageJob } from "../../lib/httpSubscriptionHost.ts";
-import type { SubscriptionStatus } from "../../lib/subscriptionHost.ts";
+import type { SubscriptionFailure, SubscriptionStatus } from "../../lib/subscriptionHost.ts";
 import {
-  imageKind,
   type InputImage,
   type PlanProvider,
   ProviderError,
   type ReportProgress,
+  type SetupWork,
   toFailure,
+  webImageType,
 } from "./provider.ts";
 
 const IMAGE_TIMEOUT_MS = 8 * 60_000;
 /** A page that is still there asks about its image every second, or every minute when hidden. */
 const FORGOTTEN_AFTER_MS = 3 * 60_000;
+const LOOK_FOR_FORGOTTEN_MS = 30_000;
+/** A look at every provider passes over one that was found ready within this time. */
+const READY_STAYS_FRESH_MS = 30_000;
 
 type SetupStep = NonNullable<SubscriptionStatus["error"]>["during"];
 
@@ -22,6 +26,8 @@ interface ProviderEntry {
   /** The install or sign-in that is under way. */
   setup: AbortController | null;
   checking: Promise<void> | null;
+  /** When the last check that found it ready began; 0 when the last check found otherwise. */
+  foundReadyAt: number;
   isMakingImage: boolean;
 }
 
@@ -33,22 +39,15 @@ interface Job {
 
 const isAbort = (error: unknown) => (error as { name?: string } | null)?.name === "AbortError";
 
-const MIME_TYPES: Record<InputImage["extension"], string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  webp: "image/webp",
-  gif: "image/gif",
-};
-
 const decodeImage = (dataUrl: unknown): InputImage => {
   const base64 =
     typeof dataUrl === "string" ? /^data:image\/[\w.+-]+;base64,(.+)$/s.exec(dataUrl)?.[1] : null;
   const bytes = Buffer.from(base64 ?? "", "base64");
-  const extension = imageKind(bytes);
-  if (!extension) {
+  const type = webImageType(bytes);
+  if (!type) {
     throw new ProviderError("bad-input", "An input image is not a PNG, JPEG, GIF or WebP image.");
   }
-  return { bytes, extension };
+  return { bytes, type };
 };
 
 /**
@@ -59,18 +58,29 @@ export class SubscriptionService {
   private readonly entries: ProviderEntry[];
   private readonly jobs = new Map<string, Job>();
   private readonly log: (message: string) => void;
+  private readonly readyStaysFreshMs: number;
   private readonly watch: NodeJS.Timeout;
 
-  constructor(providers: PlanProvider[], log: (message: string) => void = () => {}) {
+  constructor(
+    providers: PlanProvider[],
+    log: (message: string) => void,
+    { readyStaysFreshMs = READY_STAYS_FRESH_MS } = {},
+  ) {
     this.log = log;
+    this.readyStaysFreshMs = readyStaysFreshMs;
     this.entries = providers.map((provider) => ({
       provider,
-      status: { providerId: provider.id, canInstall: provider.canInstall, state: "checking" },
+      status: {
+        providerId: provider.id,
+        canInstall: Boolean(provider.install),
+        state: "checking",
+      },
       setup: null,
       checking: null,
+      foundReadyAt: 0,
       isMakingImage: false,
     }));
-    this.watch = setInterval(() => this.dropForgottenJobs(), 30_000);
+    this.watch = setInterval(() => this.dropForgottenJobs(), LOOK_FOR_FORGOTTEN_MS);
     this.watch.unref();
   }
 
@@ -81,13 +91,13 @@ export class SubscriptionService {
   }
 
   private setStatus(entry: ProviderEntry, status: Partial<SubscriptionStatus>) {
-    const { id, canInstall } = entry.provider;
-    entry.status = { providerId: id, canInstall, state: entry.status.state, ...status };
+    const { providerId, canInstall, state } = entry.status;
+    entry.status = { providerId, canInstall, state, ...status };
   }
 
   private setError(entry: ProviderEntry, during: SetupStep, error: unknown) {
-    const failure = isAbort(error)
-      ? { code: "timeout" as const, message: "The program did not answer in time." }
+    const failure: SubscriptionFailure = isAbort(error)
+      ? { code: "timeout", message: "The program did not answer in time." }
       : toFailure(error);
     this.log(`${entry.provider.id}: ${during} failed: ${failure.message} ${failure.details ?? ""}`);
     this.setStatus(entry, { state: "error", error: { ...failure, during } });
@@ -97,10 +107,15 @@ export class SubscriptionService {
     entry.checking ??= (async () => {
       // A provider that is ready stays so while it is asked again, for the page not to flicker.
       if (entry.status.state !== "ready") this.setStatus(entry, { state: "checking" });
+      const startedAt = Date.now();
+      entry.foundReadyAt = 0;
       try {
-        this.setStatus(entry, await entry.provider.check());
+        const result = await entry.provider.check();
+        // An install or sign-in that began meanwhile shows its own progress.
+        if (!entry.setup) this.setStatus(entry, result);
+        if (result.state === "ready") entry.foundReadyAt = startedAt;
       } catch (error) {
-        this.setError(entry, "check", error);
+        if (!entry.setup) this.setError(entry, "check", error);
       } finally {
         entry.checking = null;
       }
@@ -108,29 +123,34 @@ export class SubscriptionService {
     return entry.checking;
   }
 
-  getStatuses({ recheck = false } = {}): SubscriptionStatus[] {
+  /** Answers the call of ISubscriptionHost, where the options are explained. */
+  getStatuses({
+    recheck = false,
+    providerId,
+  }: { recheck?: boolean; providerId?: unknown } = {}): SubscriptionStatus[] {
+    const asked = providerId === undefined ? null : this.entry(providerId);
     for (const entry of this.entries) {
       if (entry.setup || entry.isMakingImage) continue;
-      if (recheck || entry.status.state === "checking") void this.check(entry);
+      const isWanted =
+        recheck &&
+        (asked ? entry === asked : Date.now() - entry.foundReadyAt >= this.readyStaysFreshMs);
+      if (isWanted || entry.status.state === "checking") void this.check(entry);
     }
     return this.entries.map(({ status, checking }) =>
       checking && status.state === "ready" ? { ...status, isRefreshing: true } : status,
     );
   }
 
-  private startSetup(
-    entry: ProviderEntry,
-    step: "install" | "sign-in",
-    work: (signal: AbortSignal, report: ReportProgress) => Promise<void>,
-  ) {
+  private startSetup(entry: ProviderEntry, step: "install" | "sign-in", work: SetupWork) {
     if (entry.setup) throw new ProviderError("busy", "This is already under way.");
     const controller = new AbortController();
+    const { signal } = controller;
     entry.setup = controller;
     const lines: string[] = [];
     this.log(`${entry.provider.id}: ${step} started`);
     this.setStatus(entry, { state: step === "install" ? "installing" : "signing-in" });
     const report: ReportProgress = ({ logLine, ...progress }) => {
-      if (controller.signal.aborted || entry.setup !== controller) return;
+      if (signal.aborted || entry.setup !== controller) return;
       if (logLine) {
         lines.push(logLine);
         this.log(`${entry.provider.id}: ${logLine}`);
@@ -141,43 +161,39 @@ export class SubscriptionService {
         ...(lines.length ? { log: lines.slice(-100) } : {}),
       });
     };
-    void (async () => {
-      try {
-        // A check that began before must not write its answer over this step's progress.
-        await entry.checking;
-        if (step === "install") this.setStatus(entry, { state: "installing" });
-        else this.setStatus(entry, { state: "signing-in" });
-        controller.signal.throwIfAborted();
-        await work(controller.signal, report);
+    const run = async () => {
+      await entry.checking;
+      signal.throwIfAborted();
+      await work(signal, report);
+    };
+    const finish = async (outcome: string) => {
+      entry.setup = null;
+      this.setStatus(entry, { state: "checking" });
+      await this.check(entry);
+      this.log(`${entry.provider.id}: ${step} ${outcome}, now ${entry.status.state}`);
+    };
+    void run().then(
+      () => finish("ended"),
+      (error: unknown) => {
+        if (signal.aborted) return finish("cancelled");
         entry.setup = null;
-        this.setStatus(entry, { state: "checking" });
-        await this.check(entry);
-        this.log(`${entry.provider.id}: ${step} ended, now ${entry.status.state}`);
-      } catch (error) {
-        entry.setup = null;
-        if (controller.signal.aborted) {
-          this.log(`${entry.provider.id}: ${step} cancelled`);
-          this.setStatus(entry, { state: "checking" });
-          await this.check(entry);
-        } else {
-          this.setError(entry, step, error);
-        }
-      }
-    })();
+        this.setError(entry, step, error);
+      },
+    );
   }
 
   install(providerId: unknown) {
     const entry = this.entry(providerId);
-    const { provider } = entry;
-    if (!provider.install || !provider.canInstall) {
+    const { install } = entry.provider;
+    if (!install) {
       throw new ProviderError("bad-input", "This program cannot be installed from here.");
     }
-    this.startSetup(entry, "install", (signal, report) => provider.install!(signal, report));
+    this.startSetup(entry, "install", install);
   }
 
   signIn(providerId: unknown) {
     const entry = this.entry(providerId);
-    this.startSetup(entry, "sign-in", (signal, report) => entry.provider.signIn(signal, report));
+    this.startSetup(entry, "sign-in", entry.provider.signIn);
   }
 
   cancelSetup(providerId: unknown) {
@@ -222,22 +238,22 @@ export class SubscriptionService {
     void entry.provider
       .makeImage({ prompt, images: inputs, aspectRatio }, controller.signal)
       .then((bytes) => {
-        const kind = imageKind(bytes);
-        if (!kind) throw new ProviderError("no-image", "The provider's file is not an image.");
-        const image = `data:${MIME_TYPES[kind]};base64,${bytes.toString("base64")}`;
+        const type = webImageType(bytes);
+        if (!type) throw new ProviderError("no-image", "The provider's file is not an image.");
+        const image = `data:image/${type};base64,${bytes.toString("base64")}`;
         job.answer = { state: "done", image };
         this.log(`${entry.provider.id}: image made in ${Date.now() - startedAt} ms`);
       })
       .catch((error: unknown) => {
-        const failure = isTimedOut
-          ? { code: "timeout" as const, message: "No image arrived in the time allowed." }
+        const failure: SubscriptionFailure = isTimedOut
+          ? { code: "timeout", message: "No image arrived in the time allowed." }
           : isAbort(error)
-            ? { code: "failed" as const, message: "Cancelled." }
+            ? { code: "failed", message: "Cancelled." }
             : toFailure(error);
         job.answer = { state: "failed", error: failure };
         this.log(
           `${entry.provider.id}: no image: ${failure.code}: ${failure.message} ` +
-            ("details" in failure ? (failure.details ?? "") : ""),
+            (failure.details ?? ""),
         );
       })
       .finally(() => {
@@ -260,15 +276,16 @@ export class SubscriptionService {
     this.jobs.delete(String(jobId));
   }
 
-  private dropForgottenJobs(now = Date.now()) {
+  private dropForgottenJobs() {
     for (const [jobId, job] of this.jobs) {
-      if (now - job.lastAskedAt > FORGOTTEN_AFTER_MS) this.cancelJob(jobId);
+      if (Date.now() - job.lastAskedAt > FORGOTTEN_AFTER_MS) this.cancelJob(jobId);
     }
   }
 
   /** Stops everything that this service started. */
   dispose() {
     clearInterval(this.watch);
+    for (const entry of this.entries) entry.provider.dispose();
     for (const entry of this.entries) entry.setup?.abort();
     for (const jobId of this.jobs.keys()) this.cancelJob(jobId);
   }

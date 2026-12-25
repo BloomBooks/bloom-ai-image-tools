@@ -6,7 +6,9 @@
 //   agy-quota-left     the part of the weekly quota that is left, such as 0.8. Without it, the
 //                      program reports no quota.
 //   agy-usage-reads    written here: one character for each time that the quota was read
+//   agy-usage-delay-ms how long the program thinks after it has read the quota; 0 without it
 //   agy-calls.jsonl    written here: one line for each run that asked for an image
+//   starts.jsonl       written here: one line for each start of the program (see starts.mjs)
 //
 // Like the real program, it obeys the PreToolUse hook of the folder it runs in. It is written
 // from Google's documentation, so it shows that our side fits the documentation and no more.
@@ -15,10 +17,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { PNG_1X1, solidPng } from "./images.mjs";
+import { noteStart } from "./starts.mjs";
 
 const [computer, ...args] = process.argv.slice(2);
 const at = (name) => path.join(computer, name);
 const valueOf = (flag) => args[args.indexOf(flag) + 1];
+noteStart(computer, "agy", args[0]);
 
 if (args[0] === "login" && args[1] === "--status") {
   const isSignedIn = existsSync(at("signed-in"));
@@ -46,6 +50,9 @@ if (args[0] === "usage") {
       ]
     : [];
   const data = { groups: [{ name: "Gemini Models", buckets }] };
+  if (existsSync(at("agy-usage-delay-ms"))) {
+    await sleep(Number(readFileSync(at("agy-usage-delay-ms"), "utf8")));
+  }
   console.log(JSON.stringify({ status: "SUCCESS", command: { name: "usage", data } }));
   process.exit(0);
 }

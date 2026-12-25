@@ -68,7 +68,8 @@ import {
 } from "../server/runs";
 import { runModelName, typedTexts } from "../client/reviewParts";
 import { loupeView } from "../client/Magnifier";
-import { imageFromPaste, sniffImageType, type PastedItem } from "../shared/pastedImage";
+import { sniffImageType } from "../../../../lib/imageSignature";
+import { imageFromPaste, type PastedItem } from "../shared/pastedImage";
 import {
   differingSettings,
   EARLIER_PROMPT_HEADING,

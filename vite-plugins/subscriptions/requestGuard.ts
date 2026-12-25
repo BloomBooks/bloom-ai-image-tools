@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { SUBSCRIPTIONS_HEADER } from "../../lib/httpSubscriptionHost.ts";
+import { isFromThisComputer } from "../localApi.ts";
 
-const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
 const hostnameOf = (host: string): string | null => {
@@ -29,7 +29,7 @@ export const findReasonToRefuse = (
   },
 ): string | null => {
   const { headers } = request;
-  if (!LOOPBACK_ADDRESSES.includes(request.socket.remoteAddress ?? "")) {
+  if (!isFromThisComputer(request)) {
     return "Only this computer may use the plans.";
   }
   const host = headers.host ?? "";

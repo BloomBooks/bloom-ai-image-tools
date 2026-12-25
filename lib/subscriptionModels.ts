@@ -5,13 +5,13 @@ import type { SubscriptionProviderId } from "./subscriptionHost";
  * The choices in the model menu that a plan pays for, beside the OpenRouter models of
  * data/models-registry.json5. They are kept out of that catalog because they exist only
  * where the host can run the provider's program, and the person has chosen that plan (see
- * setPlanInUse).
+ * lib/useConnection.ts).
  */
 export interface SubscriptionModelInfo extends ModelInfo {
   subscriptionProvider: SubscriptionProviderId;
   /**
-   * The OpenRouter model of the same family. A tool that is not offered on that model, because
-   * the family is not good at the tool's job, is not offered on this one either.
+   * The OpenRouter model of the same family. A tool that is offered on that model is offered on
+   * this one, and so is one that lists it in `weakModelIds`, with a warning.
    */
   sameFamilyAs: string;
 }
@@ -55,14 +55,6 @@ export const getSubscriptionModel = (
 ): SubscriptionModelInfo | null =>
   SUBSCRIPTION_MODELS.find((model) => model.id === (modelId ?? "").trim()) ?? null;
 
-let planInUse: SubscriptionProviderId | null = null;
-
-/**
- * Say which plan the person makes images with, or null for OpenRouter. The workspace does. The
- * tools then offer that plan's model and no other, or OpenRouter's models and no plan's.
- */
-export const setPlanInUse = (provider: SubscriptionProviderId | null) => {
-  planInUse = provider;
-};
-
-export const getPlanInUse = (): SubscriptionProviderId | null => planInUse;
+/** The one model of this plan. */
+export const getPlanModel = (plan: SubscriptionProviderId): SubscriptionModelInfo =>
+  SUBSCRIPTION_MODELS.find((model) => model.subscriptionProvider === plan)!;

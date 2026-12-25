@@ -12,7 +12,7 @@
  *  - that oneImageHook.mjs refuses a second image
  *  - the words with which Google reports a used-up limit
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -22,8 +22,20 @@ import type {
   SubscriptionSignedInAccount,
   SubscriptionUsageLimit,
 } from "../../lib/subscriptionHost.ts";
-import { findOnPath, killTree, type Program, redact, run } from "./processes.ts";
-import { imageKind, type PlanProvider, ProviderError, type ReportProgress } from "./provider.ts";
+import {
+  environmentWithout,
+  findOnPath,
+  type Program,
+  redact,
+  RunningPrograms,
+} from "./processes.ts";
+import {
+  type PlanProvider,
+  ProviderError,
+  type SetupWork,
+  webImageType,
+  writeInputImages,
+} from "./provider.ts";
 
 /** Google's documented way to install on Windows. Runs as it is; nothing is ever added to it. */
 const INSTALL_COMMAND = "irm https://antigravity.google/cli/install.ps1 | iex";
@@ -76,17 +88,15 @@ const windowsPowerShell = () =>
     "System32\\WindowsPowerShell\\v1.0\\powershell.exe",
   );
 
+/** With one of these set, a run could be billed to a key instead of using the plan. */
+const API_KEY_NAMES = ["GEMINI_API_KEY", "GOOGLE_API_KEY"];
+
 /**
  * The environment for Windows PowerShell. PowerShell 7 sets PSModulePath for the programs that
  * it starts, and that makes Windows PowerShell load the wrong modules, so that Google's
  * installer has no Get-FileHash.
  */
-const windowsPowerShellEnv = (more: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
-  ...Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"),
-  ),
-  ...more,
-});
+const windowsPowerShellEnv = () => environmentWithout(["PSModulePath", ...API_KEY_NAMES]);
 
 export const googleInstaller = (): Program => ({
   file: windowsPowerShell(),
@@ -95,7 +105,8 @@ export const googleInstaller = (): Program => ({
 
 /** What a program is started with to have a console window of its own, ending when it ends. */
 export interface WindowedProgram extends Program {
-  env: NodeJS.ProcessEnv;
+  /** Variables to add to its environment. */
+  extraEnv: NodeJS.ProcessEnv;
 }
 
 /**
@@ -112,11 +123,11 @@ export const inVisibleWindow = (program: Program): WindowedProgram => ({
     "-Command",
     "$p = Start-Process -FilePath $env:BLOOM_FILE -ArgumentList $env:BLOOM_ARGS -PassThru -Wait; exit $p.ExitCode",
   ],
-  env: windowsPowerShellEnv({
+  extraEnv: {
     BLOOM_FILE: program.file,
     // A path on Windows cannot hold a quote.
     BLOOM_ARGS: program.args.map((arg) => `"${arg}"`).join(" "),
-  }),
+  },
 });
 
 /**
@@ -215,7 +226,6 @@ export const buildInstructions = ({
   ].join("\n");
 
 interface ToolStep {
-  index: number;
   done: boolean;
   failed: boolean;
   text: string;
@@ -259,7 +269,6 @@ export class RunTranscript {
     }
     if (step && (step.tool_name ?? step.tool_info?.name) === "generate_image") {
       this.imageSteps.set(`${step.conversation_id}:${step.step_index}`, {
-        index: step.step_index ?? 0,
         done: step.state === "DONE",
         failed: Boolean(step.tool_info?.error),
         text: JSON.stringify(step.tool_info ?? {}),
@@ -298,10 +307,10 @@ export class RunTranscript {
 }
 
 const isWholeImage = (bytes: Buffer) => {
-  const kind = imageKind(bytes);
-  if (kind === "png") return bytes.includes("IEND", Math.max(0, bytes.length - 64), "latin1");
-  if (kind === "jpg") return bytes.lastIndexOf(Buffer.from([0xff, 0xd9])) > bytes.length - 4096;
-  return kind === "webp";
+  const type = webImageType(bytes);
+  if (type === "png") return bytes.includes("IEND", Math.max(0, bytes.length - 64), "latin1");
+  if (type === "jpeg") return bytes.lastIndexOf(Buffer.from([0xff, 0xd9])) > bytes.length - 4096;
+  return type === "webp";
 };
 
 /** The bytes of this file when it is a whole image that was written since `since`; else null. */
@@ -369,7 +378,7 @@ export interface AntigravityOptions {
   /** Where Antigravity keeps the files of its conversations. */
   dataFolder?: string;
   /** Where oneImageHook.mjs and signInWindow.mjs are. */
-  scriptsFolder?: string;
+  scriptsFolder: string;
   signInPollMs?: number;
   platform?: NodeJS.Platform;
 }
@@ -379,12 +388,15 @@ export const createAntigravityProvider = ({
   installer = googleInstaller,
   signInWindow = inVisibleWindow,
   dataFolder = path.join(homedir(), ".gemini", "antigravity-cli"),
-  scriptsFolder = path.resolve("vite-plugins/subscriptions"),
+  scriptsFolder,
   signInPollMs = SIGN_IN_POLL_MS,
   platform = process.platform,
-}: AntigravityOptions = {}): PlanProvider => {
+}: AntigravityOptions): PlanProvider => {
+  const programs = new RunningPrograms();
   let textModel: Promise<string | null> | undefined;
   let lastUsage: { email?: string; readAt: number; limits: SubscriptionUsageLimit[] } | null = null;
+  /** Counts the images, because a quota that began to be read before one ended tells nothing. */
+  let imagesEnded = 0;
 
   const requireProgram = () => {
     const program = locate();
@@ -393,9 +405,9 @@ export const createAntigravityProvider = ({
   };
   const runAgy = (args: string[], signal?: AbortSignal) => {
     const program = requireProgram();
-    return run(
+    return programs.run(
       { file: program.file, args: [...program.args, ...args] },
-      { timeoutMs: SHORT_COMMAND_TIMEOUT_MS, signal },
+      { env: environmentWithout(API_KEY_NAMES), timeoutMs: SHORT_COMMAND_TIMEOUT_MS, signal },
     );
   };
 
@@ -430,13 +442,14 @@ export const createAntigravityProvider = ({
     ) {
       return lastUsage.limits;
     }
+    const imagesEndedBefore = imagesEnded;
     const answer = await runAgy(["usage", "--json"]).catch(() => null);
     const limits = answer?.exitCode === 0 ? parseUsage(answer.stdout) : [];
-    lastUsage = { email, readAt: now, limits };
+    if (imagesEnded === imagesEndedBefore) lastUsage = { email, readAt: now, limits };
     return limits;
   };
 
-  const install = async (signal: AbortSignal, report: ReportProgress) => {
+  const install: SetupWork = async (signal, report) => {
     // The installer says nothing while it downloads, so the size of the file it is writing
     // shows that something happens.
     const download = path.join(process.env.LOCALAPPDATA ?? "", "antigravity", "staging", "agy.exe");
@@ -447,7 +460,7 @@ export const createAntigravityProvider = ({
     }, 500);
     const output: string[] = [];
     try {
-      const { exitCode, timedOut } = await run(installer(), {
+      const { exitCode, timedOut } = await programs.run(installer(), {
         env: windowsPowerShellEnv(),
         signal,
         timeoutMs: INSTALL_TIMEOUT_MS,
@@ -474,7 +487,7 @@ export const createAntigravityProvider = ({
     }
   };
 
-  const signIn = async (signal: AbortSignal) => {
+  const signIn: SetupWork = async (signal) => {
     const program = requireProgram();
     const window = signInWindow({
       file: process.execPath,
@@ -484,11 +497,10 @@ export const createAntigravityProvider = ({
     let hasClosed = false;
     let hasSucceeded = false;
     try {
-      child = spawn(window.file, window.args, {
-        env: window.env,
+      // This hides PowerShell's own window. The one that it opens does show.
+      child = programs.start(window, {
+        env: { ...windowsPowerShellEnv(), ...window.extraEnv },
         stdio: "ignore",
-        // Hides PowerShell's own window. The one that it opens does show.
-        windowsHide: true,
       });
       const failure = new Promise<never>((_, reject) => child!.once("error", reject));
       failure.catch(() => {});
@@ -521,7 +533,7 @@ export const createAntigravityProvider = ({
       }
     } finally {
       // After a success the window closes by itself, when Antigravity has finished in it.
-      if (child && !hasSucceeded) killTree(child);
+      if (child && !hasSucceeded) programs.stop(child);
     }
   };
 
@@ -532,7 +544,6 @@ export const createAntigravityProvider = ({
 
   return {
     id: "google",
-    canInstall: platform === "win32",
 
     async check() {
       if (!locate()) return { state: "not-installed" };
@@ -540,15 +551,15 @@ export const createAntigravityProvider = ({
       if (!account) return { state: "signed-out" };
       return { state: "ready", account, usage: await readUsage(account.email) };
     },
-    install,
+    ...(platform === "win32" ? { install } : {}),
     signIn,
+    dispose: () => programs.dispose(),
 
     async makeImage({ prompt, images, aspectRatio }, signal) {
       const program = requireProgram();
       if (prompt.length > MAX_PROMPT_LENGTH) {
         throw new ProviderError("bad-input", "The text of this request is too long.");
       }
-      lastUsage = null;
       const model = await getTextModel();
       signal.throwIfAborted();
       // In its long form, for Antigravity to recognize the folder in its settings.
@@ -556,12 +567,7 @@ export const createAntigravityProvider = ({
       try {
         const hookFolder = path.join(folder, ".agents");
         await mkdir(hookFolder);
-        const imagePaths: string[] = [];
-        for (const [index, image] of images.entries()) {
-          const file = path.join(folder, `input-${index + 1}.${image.extension}`);
-          await writeFile(file, image.bytes);
-          imagePaths.push(file);
-        }
+        const imagePaths = await writeInputImages(folder, images);
         const hookScript = path.join(hookFolder, "oneImageHook.mjs");
         const firstCall = path.join(hookFolder, "first-call.json");
         await copyFile(path.join(scriptsFolder, "oneImageHook.mjs"), hookScript);
@@ -592,7 +598,7 @@ export const createAntigravityProvider = ({
         const startedAt = Date.now() - 2000;
         const transcript = new RunTranscript();
         let stderr = "";
-        const env: NodeJS.ProcessEnv = { ...process.env };
+        const env = environmentWithout(API_KEY_NAMES);
         const pathName = Object.keys(env).find((name) => name.toLowerCase() === "path") ?? "PATH";
         env[pathName] = `${path.dirname(process.execPath)}${path.delimiter}${env[pathName] ?? ""}`;
 
@@ -610,7 +616,7 @@ export const createAntigravityProvider = ({
               .map((id) => path.join(dataFolder, "brain", id)),
           ];
           const inFolders = (await Promise.all(folders.map(listImages))).flat();
-          const inWorkspace = (await listImages(folder)).filter((f) => !imagePaths.includes(f));
+          const inWorkspace = await listImages(folder);
           for (const file of [...transcript.namedImageFiles, ...inFolders, ...inWorkspace]) {
             if (imagePaths.includes(file)) continue;
             const bytes = await readNewImage(file, startedAt);
@@ -621,11 +627,13 @@ export const createAntigravityProvider = ({
 
         const agyRun = new AbortController();
         const stop = () => agyRun.abort();
+        // Whoever cancelled while the files were being written must not have an image made.
+        signal.throwIfAborted();
         signal.addEventListener("abort", stop);
         let image: Buffer | null = null;
         let search: Promise<void> | undefined;
         try {
-          const { exitCode, timedOut } = await run(
+          const { exitCode, timedOut } = await programs.run(
             {
               file: program.file,
               args: [
@@ -685,6 +693,8 @@ export const createAntigravityProvider = ({
           signal.removeEventListener("abort", stop);
         }
       } finally {
+        imagesEnded++;
+        lastUsage = null;
         await rm(folder, { recursive: true, force: true }).catch(() => {});
       }
     },

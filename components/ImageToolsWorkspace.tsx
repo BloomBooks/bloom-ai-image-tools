@@ -11,6 +11,7 @@ import {
   ImageRecord,
   ImageToolsStatePersistence,
   MeasuredStats,
+  ModelInfo,
   ModelImageQuality,
   ModelReasoningLevel,
   PersistedAppState,
@@ -40,19 +41,10 @@ import {
   type ISubscriptionHost,
   SubscriptionError,
   subscriptionFailureEndsBatch,
-  type SubscriptionProviderId,
 } from "../lib/subscriptionHost";
-import {
-  type ConnectionFacts,
-  type ConnectionId,
-  findConnectionProblem,
-  isConnectionReady,
-  loadChosenConnection,
-  resolveConnection,
-  saveChosenConnection,
-} from "../lib/connections";
-import { getSubscriptionModel, setPlanInUse } from "../lib/subscriptionModels";
-import { type SubscriptionSetup, useSubscriptionStatuses } from "../lib/useSubscriptionStatuses";
+import { findConnectionProblem } from "../lib/connections";
+import { getSubscriptionModel } from "../lib/subscriptionModels";
+import { useConnection } from "../lib/useConnection";
 import { describeSubscriptionError, FoldedDetails, PLAN_NAMES } from "./describeSubscriptionError";
 import { interpolateJsx, L10nFunc, LocalizationProvider, useL10n } from "../lib/localization";
 import {
@@ -549,74 +541,33 @@ function ImageToolsWorkspaceInner({
   );
   // Look-around mode runs nothing, so it has no use for a plan.
   const subscriptionHost = playgroundMode ? null : subscriptionHostProp;
-  const subscriptionSetup = useSubscriptionStatuses(subscriptionHost);
-  const subscriptionStatuses = subscriptionSetup.statuses;
-  // The one connection that the tools make images with (see lib/connections.ts).
-  const [chosenConnection, setChosenConnection] = useState<ConnectionId | null>(() =>
-    loadChosenConnection(),
-  );
-  const connectionFacts = useMemo<ConnectionFacts>(
-    () => ({ hasOpenRouterKey: Boolean(storedApiKey), statuses: subscriptionStatuses }),
-    [storedApiKey, subscriptionStatuses],
-  );
-  const connection = subscriptionHost
-    ? resolveConnection(chosenConnection, connectionFacts)
-    : "openrouter";
-  const planInUse: SubscriptionProviderId | null = connection === "openrouter" ? null : connection;
-  // Set while rendering, because the tools below read it as they render.
-  useMemo(() => setPlanInUse(planInUse), [planInUse]);
-  // Everything that asks OpenRouter for work gets its key from here, so while a plan is in use
-  // nothing can: not a tool, and not a tool's helper call for text.
-  const effectiveApiKey = planInUse ? "" : storedApiKey;
+  const {
+    connection,
+    planInUse,
+    facts: connectionFacts,
+    toolApiKey,
+    setup: connectionSetup,
+    recheck: recheckPlans,
+    choose: chooseConnection,
+    chooseConnectedOpenRouter,
+  } = useConnection({
+    host: subscriptionHost,
+    openRouterKey: storedApiKey,
+    isMakingImage: state.isProcessing,
+  });
+  const subscriptionStatuses = connectionSetup.statuses;
   // Looking at the credits is free. The settings show them whichever connection is in use.
-  const creditsApiKey = isSettingsDialogOpen ? storedApiKey : effectiveApiKey;
-
-  // A connection that the person sets up is meant to be used, so it becomes the chosen one as
-  // soon as it is ready.
-  const settingUpRef = useRef<SubscriptionProviderId | null>(null);
-  const chooseConnection = (next: ConnectionId) => {
-    settingUpRef.current = null;
-    setChosenConnection(next);
-    saveChosenConnection(next);
-  };
-  const connectionSetup = useMemo<SubscriptionSetup>(
-    () => ({
-      ...subscriptionSetup,
-      recheck: (providerId) => {
-        if (providerId) settingUpRef.current = providerId;
-        subscriptionSetup.recheck();
-      },
-      install: (providerId) => {
-        settingUpRef.current = providerId;
-        subscriptionSetup.install(providerId);
-      },
-      signIn: (providerId) => {
-        settingUpRef.current = providerId;
-        subscriptionSetup.signIn(providerId);
-      },
-      cancelSetup: (providerId) => {
-        settingUpRef.current = null;
-        subscriptionSetup.cancelSetup(providerId);
-      },
-    }),
-    [subscriptionSetup],
-  );
-  useEffect(() => {
-    const provider = settingUpRef.current;
-    // Not while images are being made: those belong to the connection that they started on.
-    if (!provider || state.isProcessing || !isConnectionReady(provider, connectionFacts)) return;
-    settingUpRef.current = null;
-    setChosenConnection(provider);
-    saveChosenConnection(provider);
-  }, [connectionFacts, state.isProcessing]);
+  const creditsApiKey = isSettingsDialogOpen ? storedApiKey : toolApiKey;
 
   /** Why the connection in use cannot run this tool, for the person to read; null when it can. */
   const describeConnectionProblem = (tool: ToolDefinition): string | null => {
     // Without a host for plans there is no choice to explain, and with no connection at all the
     // header says what to do.
     if (!subscriptionHost || !connection) return null;
-    const engines = getToolModelOptions(tool);
-    const runsOnDummy = canUseLocalDummyModelWithoutApiKey(resolveToolModelId(tool, modelByTool));
+    const engines = getToolModelOptions(tool, planInUse);
+    const runsOnDummy = canUseLocalDummyModelWithoutApiKey(
+      resolveToolModelId(tool, modelByTool, planInUse),
+    );
     if (runsOnDummy) return null;
     const name = connection === "openrouter" ? "OpenRouter" : PLAN_NAMES[connection];
     switch (findConnectionProblem(tool, connection, connectionFacts, engines.length > 0)) {
@@ -641,7 +592,7 @@ function ImageToolsWorkspaceInner({
   // The active tool's resolved model decides whether we can run without an API
   // key (only the localhost dummy model qualifies).
   const activeToolModelId = activeTool
-    ? resolveToolModelId(activeTool, modelByTool)
+    ? resolveToolModelId(activeTool, modelByTool, planInUse)
     : DEFAULT_MODEL?.id || "";
   const canUseSelectedModelWithoutApiKey = canUseLocalDummyModelWithoutApiKey(activeToolModelId);
   const usingEnvKey = !!(envApiKey && !apiKey);
@@ -1418,7 +1369,7 @@ function ImageToolsWorkspaceInner({
       // Look-around mode has no connection to offer, and says so in its own dialog.
       !playgroundMode &&
       !canUseSelectedModelWithoutApiKey &&
-      subscriptionSetup.isSettled &&
+      connectionSetup.isSettled &&
       !hasShownWelcomeRef.current &&
       !shouldSkipWelcomeDialog &&
       !getOAuthCodeFromUrl()
@@ -1431,7 +1382,7 @@ function ImageToolsWorkspaceInner({
     storedApiKey,
     playgroundMode,
     canUseSelectedModelWithoutApiKey,
-    subscriptionSetup.isSettled,
+    connectionSetup.isSettled,
     planInUse,
   ]);
 
@@ -2160,17 +2111,26 @@ function ImageToolsWorkspaceInner({
     };
   }, []);
 
+  /** The person has given a key, in whichever way: use it, and keep it. */
+  const connectOpenRouter = (key: string, method: "oauth" | "manual") => {
+    setApiKey(key);
+    setAuthMethod(method);
+    chooseConnectedOpenRouter();
+    // Bloom owns the key: hand it up to the host to persist per-user.
+    onCredentialsChange?.({ apiKey: key, authMethod: method, openRouterUser: null });
+    setState((prev) => ({ ...prev, isAuthenticated: true }));
+  };
+  // Signing in takes a while, so its end uses the function of the latest render.
+  const connectOpenRouterRef = useRef(connectOpenRouter);
+  connectOpenRouterRef.current = connectOpenRouter;
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         setAuthLoading(true);
         const key = await handleOAuthCallback();
-        if (!cancelled && key) {
-          setApiKey(key);
-          setAuthMethod("oauth");
-          setState((prev) => ({ ...prev, isAuthenticated: true }));
-        }
+        if (!cancelled && key) connectOpenRouterRef.current(key, "oauth");
       } catch (err) {
         console.error("OpenRouter OAuth failed", err);
       } finally {
@@ -2542,6 +2502,12 @@ function ImageToolsWorkspaceInner({
       (properties) => trackEvent(GENERATE_EVENT, properties),
     );
 
+  /** After a run: less is left now of the plan that this model belongs to, if any. */
+  const recheckPlanOf = (toolModel: ModelInfo | null | undefined) => {
+    const plan = getSubscriptionModel(toolModel?.id)?.subscriptionProvider;
+    if (plan) recheckPlans(plan);
+  };
+
   const handleApplyTool = async (toolId: string, params: Record<string, string>) => {
     const tool = TOOLS.find((t) => t.id === toolId);
     if (!tool) return;
@@ -2559,7 +2525,8 @@ function ImageToolsWorkspaceInner({
 
     // Each tool runs on its own selected model (see modelByTool), defaulting to
     // the tool's first recommended model.
-    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool)) ?? DEFAULT_MODEL;
+    const toolModel =
+      getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse)) ?? DEFAULT_MODEL;
 
     const requiresEditImage = tool.editImage !== false;
     // The book image whose slot the run draws for, which is where the size and
@@ -2671,7 +2638,7 @@ function ImageToolsWorkspaceInner({
             reasoningByTool,
             qualityByTool,
             generationTiming: generationTimingRef.current,
-            resolvedApiKey: effectiveApiKey,
+            resolvedApiKey: toolApiKey,
             subscriptionHost,
             useEnvDefaultModelId,
             signal: abortController.signal,
@@ -3028,7 +2995,7 @@ function ImageToolsWorkspaceInner({
       if (shouldRefreshCredits) {
         void refreshCredits();
       }
-      if (getSubscriptionModel(toolModel?.id)) subscriptionSetup.recheck();
+      recheckPlanOf(toolModel);
     }
   };
 
@@ -3049,7 +3016,8 @@ function ImageToolsWorkspaceInner({
     const orderedIncomingIds = bookImageSlotIds.filter((id) => batchTickedIds.has(id));
     if (!orderedIncomingIds.length) return;
 
-    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool)) ?? DEFAULT_MODEL;
+    const toolModel =
+      getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse)) ?? DEFAULT_MODEL;
     const { min, max } = getReferenceConstraints(tool.referenceImages);
     const referenceItems = state.referenceImageIds
       .map((id) => state.history.find((h) => h.id === id) || null)
@@ -3134,7 +3102,7 @@ function ImageToolsWorkspaceInner({
             reasoningByTool,
             qualityByTool,
             generationTiming: generationTimingRef.current,
-            resolvedApiKey: effectiveApiKey,
+            resolvedApiKey: toolApiKey,
             subscriptionHost,
             useEnvDefaultModelId,
             signal: abortController.signal,
@@ -3227,17 +3195,15 @@ function ImageToolsWorkspaceInner({
           setState((prev) => ({ ...prev, rightPanelImageId: newItem.id }));
         }
       } catch (error) {
-        if (error instanceof MissingApiKeyError) {
-          stoppedBecause = error.message;
-          // Stop the whole run rather than just this image: without an API
-          // key every remaining image would fail the same way. Re-thrown as
-          // an AbortError so the pool (lib/batchPool.ts) treats it as
-          // cancelled, not a per-image failure.
-          abortController.abort();
-          throw new DOMException("Generation cancelled.", "AbortError");
-        }
-        if (subscriptionFailureEndsBatch(error)) {
-          stoppedBecause = buildSubscriptionError(l10n, error as SubscriptionError);
+        if (error instanceof MissingApiKeyError || subscriptionFailureEndsBatch(error)) {
+          stoppedBecause =
+            error instanceof SubscriptionError
+              ? buildSubscriptionError(l10n, error)
+              : error.message;
+          // Stop the whole run rather than just this image: every remaining
+          // image would fail the same way. Re-thrown as an AbortError so the
+          // pool (lib/batchPool.ts) treats it as cancelled, not a per-image
+          // failure.
           abortController.abort();
           throw new DOMException("Generation cancelled.", "AbortError");
         }
@@ -3356,7 +3322,7 @@ function ImageToolsWorkspaceInner({
     if (shouldRefreshCredits) {
       void refreshCredits();
     }
-    if (getSubscriptionModel(toolModel?.id)) subscriptionSetup.recheck();
+    recheckPlanOf(toolModel);
   };
 
   // Test hook `window.__bloomModelEvalRun` (lib/modelEvalRun.ts), only where
@@ -3365,7 +3331,7 @@ function ImageToolsWorkspaceInner({
   const modelEvalContextRef = useRef<ModelEvalRunContext | null>(null);
   useEffect(() => {
     modelEvalContextRef.current = {
-      apiKey: effectiveApiKey,
+      apiKey: toolApiKey,
       useEnvDefaultModelId,
       reasoningByTool,
       qualityByTool,
@@ -3374,7 +3340,7 @@ function ImageToolsWorkspaceInner({
       subscriptionHost,
     };
   }, [
-    effectiveApiKey,
+    toolApiKey,
     useEnvDefaultModelId,
     reasoningByTool,
     qualityByTool,
@@ -3643,16 +3609,7 @@ function ImageToolsWorkspaceInner({
           pollAbortController.signal,
         );
         const key = await exchangeCodeForApiKey(code);
-        setApiKey(key);
-        if (subscriptionHost && !stateRef.current.isProcessing) chooseConnection("openrouter");
-        setAuthMethod("oauth");
-        // Bloom owns the key: hand it up to the host to persist per-user.
-        onCredentialsChange?.({
-          apiKey: key,
-          authMethod: "oauth",
-          openRouterUser: null,
-        });
-        setState((prev) => ({ ...prev, isAuthenticated: true }));
+        connectOpenRouterRef.current(key, "oauth");
         setAuthLoading(false);
         oauthPollAbortControllerRef.current = null;
         return;
@@ -3706,16 +3663,7 @@ function ImageToolsWorkspaceInner({
       setState((prev) => ({ ...prev, isAuthenticated: !!envApiKey }));
       return;
     }
-    setApiKey(trimmed);
-    setAuthMethod("manual");
-    if (subscriptionHost && !state.isProcessing) chooseConnection("openrouter");
-    // Bloom owns the key: hand it up to the host to persist per-user.
-    onCredentialsChange?.({
-      apiKey: trimmed,
-      authMethod: "manual",
-      openRouterUser: null,
-    });
-    setState((prev) => ({ ...prev, isAuthenticated: true }));
+    connectOpenRouter(trimmed, "manual");
   };
 
   const handleSetReferenceAt = (index: number, id: string) => {
@@ -4049,7 +3997,7 @@ function ImageToolsWorkspaceInner({
   const openSettingsDialog = () => {
     setIsSettingsDialogOpen(true);
     // The person may have installed or signed in to something since the last look.
-    if (subscriptionSetup.isSettled) subscriptionSetup.recheck();
+    if (connectionSetup.isSettled) recheckPlans();
   };
 
   const handleDismissError = () => {
@@ -4242,45 +4190,13 @@ function ImageToolsWorkspaceInner({
 
   const creditsProgressFraction = creditsGauge ? creditsGauge.percentLeft / 100 : null;
 
-  const creditsProgressAriaProps: React.HTMLAttributes<HTMLElement> = creditsGauge
-    ? {
-        role: "progressbar",
-        "aria-valuemin": 0,
-        "aria-valuemax": 100,
-        "aria-valuenow": Math.round(creditsGauge.percentLeft),
-      }
-    : { role: "status" };
-
-  const isCreditsLow =
-    creditsGauge && !creditsError ? creditsGauge.remaining < LOW_CREDITS_THRESHOLD_USD : false;
-
-  const creditsLabelColor = isCreditsLow ? theme.colors.danger : theme.colors.textMuted;
-
-  const progressTrackBackground = creditsError
-    ? "rgba(239, 68, 68, 0.15)"
-    : isCreditsLow
-      ? theme.colors.dangerSubtle
-      : theme.colors.surfaceAlt;
-
-  const progressBorderColor = isCreditsLow ? theme.colors.danger : theme.colors.border;
-
-  const progressFillColor = creditsError
-    ? "#ef4444"
-    : isCreditsLow
-      ? theme.colors.danger
-      : theme.colors.accent;
+  const isCreditsLow = !!creditsGauge && creditsGauge.remaining < LOW_CREDITS_THRESHOLD_USD;
 
   // Look-around mode has no connection to offer, so the call to make one is left out.
   const shouldShowConnectToOpenRouterCTA =
     !playgroundMode && !storedApiKey && !canUseSelectedModelWithoutApiKey && !planInUse;
   // A null limit means the connected key has no per-key spending cap; warn near the meter.
-  const creditsKeyHasNoLimit = !!(
-    creditsApiKey &&
-    credits &&
-    !creditsLoading &&
-    !creditsError &&
-    credits.limit === null
-  );
+  const creditsKeyHasNoLimit = !!creditLimits?.some((limit) => limit.remaining === null);
   const hasUnresolvedFolderBackedHistory = useMemo(
     () => state.history.some((item) => !item.imageData && !!item.imageFileName),
     [state.history],
@@ -4400,7 +4316,7 @@ function ImageToolsWorkspaceInner({
                     }
                   }
                   onOpenSettings={openSettingsDialog}
-                  onLimitReset={() => subscriptionSetup.recheck()}
+                  onLimitReset={() => recheckPlans(planInUse)}
                 />
               ) : (
                 <OpenRouterCreditsHeader
@@ -4409,13 +4325,10 @@ function ImageToolsWorkspaceInner({
                   creditsTooltipLabel={creditsTooltipLabel}
                   creditsTooltipLines={creditsTooltipLines}
                   creditsProgressFraction={creditsProgressFraction}
-                  creditsProgressAriaProps={creditsProgressAriaProps}
+                  isCreditsLow={isCreditsLow}
+                  hasCreditsError={!!creditsError}
                   showNoLimitWarning={creditsKeyHasNoLimit}
                   onOpenExternalUrl={openExternalLink}
-                  creditsLabelColor={creditsLabelColor}
-                  progressBorderColor={progressBorderColor}
-                  progressTrackBackground={progressTrackBackground}
-                  progressFillColor={progressFillColor}
                   appColors={theme.colors}
                 />
               )}
@@ -4474,6 +4387,7 @@ function ImageToolsWorkspaceInner({
           <ImageToolsBar
             appState={state}
             modelByTool={modelByTool}
+            planInUse={planInUse}
             describeConnectionProblem={describeConnectionProblem}
             onOpenSettings={openSettingsDialog}
             reasoningByTool={reasoningByTool}

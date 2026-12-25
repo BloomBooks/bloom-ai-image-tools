@@ -37,11 +37,14 @@ import { formatCost } from "../../lib/formatters";
 import { theme } from "../../themes";
 import { L10nFunc, useL10n } from "../../lib/localization";
 import { modelBadge, modelDescription } from "../../lib/modelStrings";
+import type { SubscriptionProviderId } from "../../lib/subscriptionHost";
 import { getSubscriptionModel } from "../../lib/subscriptionModels";
 import { PLAN_NAMES } from "../describeSubscriptionError";
 
 interface ToolModelPickerProps {
   tool: ToolDefinition;
+  /** The plan that makes the images, or null for OpenRouter. */
+  planInUse: SubscriptionProviderId | null;
   modelByTool: Record<string, string>;
   reasoningByTool: Record<string, ModelReasoningLevel>;
   qualityByTool: Record<string, ModelImageQuality>;
@@ -154,6 +157,7 @@ const describePlan = (
 
 export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
   tool,
+  planInUse,
   modelByTool,
   reasoningByTool,
   qualityByTool,
@@ -171,12 +175,12 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
   const l10n = useL10n();
   const REASONING_LABELS = reasoningLabels(l10n);
   const QUALITY_LABELS = qualityLabels(l10n);
-  const options = getToolModelOptions(tool);
-  const recommendedIds = getRecommendedModelIds(tool);
+  const options = getToolModelOptions(tool, planInUse);
+  const recommendedIds = getRecommendedModelIds(tool, planInUse);
   const recommendedSet = new Set(recommendedIds);
   const hasRecommendation = recommendedIds.length > 0;
 
-  const selectedId = resolveToolModelId(tool, modelByTool);
+  const selectedId = resolveToolModelId(tool, modelByTool, planInUse);
   const selectedModel = getModelInfoById(selectedId);
   const selectedName = selectedModel?.name || selectedId || "No model";
   const showNotRecommended = hasRecommendation && !recommendedSet.has(selectedId);

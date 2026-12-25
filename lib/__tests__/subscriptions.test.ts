@@ -22,9 +22,9 @@ import {
   type SubscriptionErrorCode,
   subscriptionFailureEndsBatch,
   type SubscriptionImageRequest,
+  type SubscriptionProviderId,
   type SubscriptionStatus,
 } from "../subscriptionHost";
-import { setPlanInUse } from "../subscriptionModels";
 import { getGenerationPoolPolicy } from "../trackedToolRun";
 
 const getImageDimensions = vi.fn();
@@ -49,55 +49,50 @@ const status = (
 const failure = (providerId: SubscriptionStatus["providerId"], code: SubscriptionErrorCode) =>
   new SubscriptionError(providerId, { code, message: code });
 
-afterEach(() => setPlanInUse(null));
-
 describe("the engines that a tool offers", () => {
-  const ids = (toolId: string) => getToolModelOptions(tool(toolId)).map((model) => model.id);
+  const ids = (toolId: string, plan: SubscriptionProviderId | null) =>
+    getToolModelOptions(tool(toolId), plan).map((model) => model.id);
 
   it("are OpenRouter's when no plan is in use, and none of a plan's", () => {
     for (const each of TOOLS) {
-      expect(ids(each.id).some((id) => id.startsWith("subscription/"))).toBe(false);
+      expect(ids(each.id, null).some((id) => id.startsWith("subscription/"))).toBe(false);
     }
-    expect(ids("generate_image").length).toBeGreaterThan(1);
+    expect(ids("generate_image", null).length).toBeGreaterThan(1);
   });
 
   it("are only the plan's own, on the tools that its family can do", () => {
-    setPlanInUse("google");
-    expect(ids("generate_image")).toEqual([GOOGLE]);
+    expect(ids("generate_image", "google")).toEqual([GOOGLE]);
     // OpenRouter's menu leaves Google's model out of this one, where it does poorly.
-    expect(ids("improve_quality")).toEqual([GOOGLE]);
-    expect(ids("make_gif")).toEqual([GOOGLE]);
-    setPlanInUse("chatgpt");
-    expect(ids("generate_image")).toEqual([CHATGPT]);
-    expect(ids("improve_quality")).toEqual([CHATGPT]);
-    expect(ids("make_gif")).toEqual([]);
+    expect(ids("improve_quality", "google")).toEqual([GOOGLE]);
+    expect(ids("make_gif", "google")).toEqual([GOOGLE]);
+    expect(ids("generate_image", "chatgpt")).toEqual([CHATGPT]);
+    expect(ids("improve_quality", "chatgpt")).toEqual([CHATGPT]);
+    expect(ids("make_gif", "chatgpt")).toEqual([]);
   });
 
   it("come with a warning only on a plan that does the tool's job poorly", () => {
-    const isWeak = (toolId: string) => isPlanWeakAtTool(tool(toolId));
-    expect(isWeak("improve_quality")).toBe(false);
-    setPlanInUse("google");
-    expect(["improve_quality", "coloring_book", "custom"].map(isWeak)).toEqual([true, true, false]);
-    setPlanInUse("chatgpt");
-    expect(isWeak("improve_quality")).toBe(false);
+    const isWeak = (toolId: string, plan: SubscriptionProviderId | null) =>
+      isPlanWeakAtTool(tool(toolId), plan);
+    expect(isWeak("improve_quality", null)).toBe(false);
+    expect(
+      ["improve_quality", "coloring_book", "custom"].map((id) => isWeak(id, "google")),
+    ).toEqual([true, true, false]);
+    expect(isWeak("improve_quality", "chatgpt")).toBe(false);
   });
 
   it("never give a tool an OpenRouter model while a plan is in use", () => {
     for (const plan of ["google", "chatgpt"] as const) {
-      setPlanInUse(plan);
       for (const each of TOOLS) {
         const saved = { [each.id]: NANO_BANANA };
-        expect([`subscription/${plan}`, ""]).toContain(resolveToolModelId(each, saved));
+        expect([`subscription/${plan}`, ""]).toContain(resolveToolModelId(each, saved, plan));
       }
     }
   });
 
   it("go back to the remembered OpenRouter model when the plan is no longer in use", () => {
     const saved = { generate_image: NANO_BANANA };
-    setPlanInUse("google");
-    expect(resolveToolModelId(tool("generate_image"), saved)).toBe(GOOGLE);
-    setPlanInUse(null);
-    expect(resolveToolModelId(tool("generate_image"), saved)).toBe(NANO_BANANA);
+    expect(resolveToolModelId(tool("generate_image"), saved, "google")).toBe(GOOGLE);
+    expect(resolveToolModelId(tool("generate_image"), saved, null)).toBe(NANO_BANANA);
   });
 });
 

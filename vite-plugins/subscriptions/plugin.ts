@@ -4,10 +4,11 @@
 //
 // BLOOM_AI_PLANS=off turns it off. BLOOM_AI_PLANS_STAND_INS names a folder with stand-ins for
 // the programs, for tests (tests/subscriptions.spec.ts); nothing in a request can choose one.
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { Plugin } from "vite";
 import { DEV_SUBSCRIPTIONS_PATH } from "../../lib/httpSubscriptionHost.ts";
+import { sendJson } from "../localApi.ts";
 import { createAntigravityProvider } from "./antigravity.ts";
 import { createCodexProvider } from "./codex.ts";
 import { type PlanProvider, ProviderError, toFailure } from "./provider.ts";
@@ -35,13 +36,6 @@ const readBody = async (req: IncomingMessage): Promise<Record<string, unknown>> 
   throw new ProviderError("bad-input", "The request body is not a JSON object.");
 };
 
-const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Cache-Control", "no-store");
-  res.end(JSON.stringify(body));
-};
-
 const answer = (
   service: SubscriptionService,
   route: string,
@@ -49,7 +43,12 @@ const answer = (
 ): unknown => {
   switch (route) {
     case "status":
-      return { statuses: service.getStatuses({ recheck: body.recheck === true }) };
+      return {
+        statuses: service.getStatuses({
+          recheck: body.recheck === true,
+          providerId: body.providerId,
+        }),
+      };
     case "install":
       service.install(body.providerId);
       return {};
@@ -86,8 +85,11 @@ export const subscriptionsPlugin = (): Plugin => {
       const providers: PlanProvider[] = standIns
         ? createStandInProviders(standIns, scriptsFolder)
         : [createCodexProvider(), createAntigravityProvider({ scriptsFolder })];
-      const service = new SubscriptionService(providers, (message) =>
-        server.config.logger.info(`[plans] ${message}`, { timestamp: true }),
+      const service = new SubscriptionService(
+        providers,
+        (message) => server.config.logger.info(`[plans] ${message}`, { timestamp: true }),
+        // The tests change the stand-in computer between two looks at it.
+        standIns ? { readyStaysFreshMs: 0 } : {},
       );
       const dispose = () => service.dispose();
       server.httpServer?.once("close", dispose);

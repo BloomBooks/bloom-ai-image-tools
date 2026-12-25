@@ -34,6 +34,12 @@ const UsageLimit: React.FC<{ limit: SubscriptionUsageLimit }> = ({ limit }) => {
   );
 };
 
+const Actions: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <Stack direction="row" spacing={2} alignItems="center" useFlexGap flexWrap="wrap">
+    {children}
+  </Stack>
+);
+
 interface PlanDetailsProps {
   status: SubscriptionStatus;
   setup: SubscriptionSetup;
@@ -107,19 +113,6 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
       {text}
     </Typography>
   );
-  const actions = (...children: React.ReactNode[]) =>
-    React.createElement(
-      Stack,
-      {
-        direction: "row",
-        spacing: 2,
-        alignItems: "center",
-        useFlexGap: true,
-        flexWrap: "wrap",
-      } as const,
-      ...children,
-    );
-
   const accountLines = describeAccount(l10n, status);
   const signedInAs = accountLines.length > 0 && (
     <Box data-testid={`plan-${providerId}-account`} sx={{ overflowWrap: "anywhere" }}>
@@ -162,23 +155,23 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
                 "Google may use what you send, pictures included, to improve its products, unless you turn that off in Antigravity's own settings.",
               ),
             )}
-            {actions(
-              status.canInstall &&
+            <Actions>
+              {status.canInstall &&
                 primaryButton(
                   l10n("AiImageEditor.Plan.DownloadAndInstall", "Download and install"),
                   () => setup.install(providerId),
                   "install",
-                ),
-              externalLink(
+                )}
+              {externalLink(
                 l10n("AiImageEditor.Plan.Google.Instructions", "Google's own instructions"),
                 ANTIGRAVITY_INSTRUCTIONS_URL,
-              ),
-              externalLink(
+              )}
+              {externalLink(
                 l10n("AiImageEditor.Plan.Google.Terms", "Google's terms"),
                 ANTIGRAVITY_TERMS_URL,
-              ),
-              checkAgainButton,
-            )}
+              )}
+              {checkAgainButton}
+            </Actions>
           </>
         ) : (
           <>
@@ -188,13 +181,13 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
                 "This needs Codex, a program that OpenAI supplies, and a paid ChatGPT plan. Install Codex, then check again.",
               ),
             )}
-            {actions(
-              externalLink(
+            <Actions>
+              {externalLink(
                 l10n("AiImageEditor.Plan.ChatGpt.Instructions", "How to install Codex"),
                 CODEX_INSTRUCTIONS_URL,
-              ),
-              checkAgainButton,
-            )}
+              )}
+              {checkAgainButton}
+            </Actions>
           </>
         );
 
@@ -204,42 +197,33 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
             {paragraph(describeDownload())}
             <LinearProgress sx={{ borderRadius: 999, maxWidth: 420 }} />
             {Boolean(status.log?.length) && <FoldedDetails text={status.log!.join("\n")} />}
-            {actions(cancelButton)}
+            <Actions>{cancelButton}</Actions>
           </>
         );
 
       case "signed-out":
-        return isGoogle ? (
+        return (
           <>
             {paragraph(
-              l10n(
-                "AiImageEditor.Plan.Google.SignInNote",
-                "Antigravity is installed. Sign in with the Google account whose plan you want to use.",
-              ),
+              isGoogle
+                ? l10n(
+                    "AiImageEditor.Plan.Google.SignInNote",
+                    "Antigravity is installed. Sign in with the Google account whose plan you want to use.",
+                  )
+                : l10n(
+                    "AiImageEditor.Plan.ChatGpt.SignInNote",
+                    "Codex is installed. Making images needs a paid ChatGPT plan.",
+                  ),
             )}
-            {actions(
-              primaryButton(
-                l10n("AiImageEditor.Plan.Google.SignIn", "Sign in with Google"),
+            <Actions>
+              {primaryButton(
+                isGoogle
+                  ? l10n("AiImageEditor.Plan.Google.SignIn", "Sign in with Google")
+                  : l10n("AiImageEditor.Plan.ChatGpt.SignIn", "Sign in with ChatGPT"),
                 signIn,
                 "sign-in",
-              ),
-            )}
-          </>
-        ) : (
-          <>
-            {paragraph(
-              l10n(
-                "AiImageEditor.Plan.ChatGpt.SignInNote",
-                "Codex is installed. Making images needs a paid ChatGPT plan.",
-              ),
-            )}
-            {actions(
-              primaryButton(
-                l10n("AiImageEditor.Plan.ChatGpt.SignIn", "Sign in with ChatGPT"),
-                signIn,
-                "sign-in",
-              ),
-            )}
+              )}
+            </Actions>
           </>
         );
 
@@ -257,15 +241,15 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
                     "Finish signing in, in your browser. Then come back here.",
                   ),
             )}
-            {actions(
-              signInUrl &&
+            <Actions>
+              {signInUrl &&
                 primaryButton(
                   l10n("AiImageEditor.Plan.OpenSignInPage", "Open the sign-in page"),
                   () => onOpenExternalUrl(signInUrl),
                   "open-sign-in-page",
-                ),
-              cancelButton,
-            )}
+                )}
+              {cancelButton}
+            </Actions>
           </>
         );
 
@@ -287,19 +271,19 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
               {error && describeSubscriptionError(l10n, providerId, error)}
             </Typography>
             {error?.details && <FoldedDetails text={error.details} />}
-            {actions(
-              primaryButton(
+            <Actions>
+              {primaryButton(
                 l10n("AiImageEditor.Plan.TryAgain", "Try again"),
                 tryAgain,
                 "try-again",
-              ),
-              isGoogle &&
+              )}
+              {isGoogle &&
                 error?.during === "install" &&
                 externalLink(
                   l10n("AiImageEditor.Plan.Google.Instructions", "Google's own instructions"),
                   ANTIGRAVITY_INSTRUCTIONS_URL,
-                ),
-            )}
+                )}
+            </Actions>
           </>
         );
     }

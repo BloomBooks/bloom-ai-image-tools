@@ -30,6 +30,7 @@ import {
   ThumbnailStripsSnapshot,
   ToolDefinition,
 } from "../types";
+import type { SubscriptionProviderId } from "../lib/subscriptionHost";
 import { ImageTool } from "./tools/ImageTool";
 import { Workspace } from "./Workspace";
 import { ThumbnailStripsCollection } from "./thumbnailStrips/ThumbnailStripsCollection";
@@ -504,6 +505,7 @@ interface ImageToolsPanelBar {
    *  would cost money. */
   playgroundMode?: boolean;
   /** See the same props of ImageTool. */
+  planInUse: SubscriptionProviderId | null;
   describeConnectionProblem?: (tool: ToolDefinition) => string | null;
   onOpenSettings?: () => void;
   onCancelProcessing: () => void;
@@ -602,6 +604,7 @@ export const ImageToolsBar: React.FC<ImageToolsPanelBar> = ({
   onApplyTool,
   onApplyBatchTool,
   playgroundMode = false,
+  planInUse,
   describeConnectionProblem,
   onOpenSettings,
   onCancelProcessing,
@@ -877,6 +880,7 @@ export const ImageToolsBar: React.FC<ImageToolsPanelBar> = ({
             hostedByBloom={hostedByBloom}
             isAuthenticated={appState.isAuthenticated}
             playgroundMode={playgroundMode}
+            planInUse={planInUse}
             describeConnectionProblem={describeConnectionProblem}
             onOpenSettings={onOpenSettings}
             modelByTool={modelByTool}

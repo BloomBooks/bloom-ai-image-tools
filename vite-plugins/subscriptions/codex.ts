@@ -8,9 +8,9 @@
  *
  * Codex reads its own sign-in. This code never touches the credentials.
  */
-import { type ChildProcess, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdtemp, readFile, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -18,8 +18,20 @@ import type {
   SubscriptionSignedInAccount,
   SubscriptionUsageLimit,
 } from "../../lib/subscriptionHost.ts";
-import { findOnPath, killTree, type Program, redact } from "./processes.ts";
-import { type PlanProvider, ProviderError, toFailure } from "./provider.ts";
+import {
+  environmentWithout,
+  findOnPath,
+  type Program,
+  redact,
+  RunningPrograms,
+} from "./processes.ts";
+import { type PlanProvider, ProviderError, writeInputImages } from "./provider.ts";
+
+/** With one of these set, Codex could bill an API account instead of using the plan. */
+const API_KEY_NAMES = ["OPENAI_API_KEY", "CODEX_API_KEY"];
+
+/** How long Codex has to end by itself, and then how long to wait for it to be stopped. */
+const CLOSE_TIMEOUT_MS = 5000;
 
 /** Codex's image tool accepts at most this many input images. */
 const MAX_INPUT_IMAGES = 5;
@@ -129,6 +141,8 @@ class AppServer {
   /** Rejects when the process goes away or the signal fires. Never resolves. */
   readonly failed: Promise<never>;
   onNotification: (method: string, params: NotificationParams) => void = () => {};
+  private readonly programs: RunningPrograms;
+  private readonly signal: AbortSignal;
   private readonly child: ChildProcess;
   private readonly exited: Promise<number | null>;
   private readonly pending = new Map<
@@ -138,17 +152,18 @@ class AppServer {
   private nextId = 1;
   private stderr = "";
 
-  constructor(program: Program, options: { cwd?: string; signal: AbortSignal }) {
-    const env = { ...process.env };
-    // With one of these set, Codex could bill an API account instead of using the plan.
-    delete env.OPENAI_API_KEY;
-    delete env.CODEX_API_KEY;
-    const args = UNNEEDED_FEATURES.flatMap((feature) => ["--disable", feature]);
-    this.child = spawn(program.file, [...program.args, "app-server", ...args], {
-      cwd: options.cwd,
-      env,
-      windowsHide: true,
-    });
+  constructor(
+    programs: RunningPrograms,
+    { file, args }: Program,
+    options: { cwd?: string; signal: AbortSignal },
+  ) {
+    this.programs = programs;
+    this.signal = options.signal;
+    const disabled = UNNEEDED_FEATURES.flatMap((feature) => ["--disable", feature]);
+    this.child = programs.start(
+      { file, args: [...args, "app-server", ...disabled] },
+      { cwd: options.cwd, env: environmentWithout(API_KEY_NAMES) },
+    );
     this.exited = new Promise((resolve) => this.child.once("close", resolve));
     this.failed = new Promise((_, reject) => {
       this.child.once("error", (error) =>
@@ -226,13 +241,19 @@ class AppServer {
     this.send({ method: "initialized" });
   }
 
-  async close() {
-    this.child.stdin!.end();
+  private async waitForExit() {
     let timer: NodeJS.Timeout | undefined;
-    const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, 5000)));
+    const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, CLOSE_TIMEOUT_MS)));
     await Promise.race([this.exited, waited]);
     clearTimeout(timer);
-    killTree(this.child);
+  }
+
+  /** Resolves when the process is gone. After a cancel it gets no time to finish its work. */
+  async close() {
+    this.child.stdin!.end();
+    if (!this.signal.aborted) await this.waitForExit();
+    this.programs.stop(this.child);
+    await this.waitForExit();
   }
 }
 
@@ -251,16 +272,18 @@ const limitReached = (resetsAtMs: number | undefined, details?: string) =>
     details,
   });
 
-const requirePlanWithImages = (account: AccountAnswer["account"]) => {
+/** Why this account cannot make images; null when it can. */
+const findPlanProblem = (account: AccountAnswer["account"]): ProviderError | null => {
   if (account?.type !== "chatgpt") {
-    throw new ProviderError("not-signed-in", "Codex is not signed in with ChatGPT.");
+    return new ProviderError("not-signed-in", "Codex is not signed in with ChatGPT.");
   }
   if (account.planType === "free") {
-    throw new ProviderError(
+    return new ProviderError(
       "not-included-in-plan",
       "The ChatGPT Free plan does not include making images in Codex.",
     );
   }
+  return null;
 };
 
 /** What the page shows of the account. Codex names plans in lower case: "plus", "edu_pro". */
@@ -372,13 +395,17 @@ const isOpenAiSignInUrl = (url: string) => {
 };
 
 export const createCodexProvider = (locate: () => Program | null = locateCodex): PlanProvider => {
-  const withServer = async <T>(
-    options: { cwd?: string; signal: AbortSignal },
-    work: (server: AppServer) => Promise<T>,
-  ): Promise<T> => {
+  const programs = new RunningPrograms();
+  const startServer = (options: { cwd?: string; signal: AbortSignal }) => {
     const program = locate();
     if (!program) throw new ProviderError("not-installed", "Codex is not installed.");
-    const server = new AppServer(program, options);
+    return new AppServer(programs, program, options);
+  };
+  const withServer = async <T>(
+    signal: AbortSignal,
+    work: (server: AppServer) => Promise<T>,
+  ): Promise<T> => {
+    const server = startServer({ signal });
     try {
       await server.initialize();
       return await work(server);
@@ -389,23 +416,22 @@ export const createCodexProvider = (locate: () => Program | null = locateCodex):
 
   return {
     id: "chatgpt",
-    canInstall: false,
+    dispose: () => programs.dispose(),
 
     async check() {
       if (!locate()) return { state: "not-installed" };
-      return withServer({ signal: AbortSignal.timeout(30_000) }, async (server) => {
+      return withServer(AbortSignal.timeout(30_000), async (server) => {
         const { account } = await server.request<AccountAnswer>("account/read", {
           refreshToken: false,
         });
         if (account?.type !== "chatgpt") return { state: "signed-out" };
         const described = describeAccount(account);
-        try {
-          requirePlanWithImages(account);
-        } catch (error) {
+        const problem = findPlanProblem(account);
+        if (problem) {
           return {
             state: "error",
             account: described,
-            error: { ...toFailure(error), during: "check" },
+            error: { ...problem.failure, during: "check" },
           };
         }
         // The plan works without this, so a failure here only leaves the limits out.
@@ -417,7 +443,7 @@ export const createCodexProvider = (locate: () => Program | null = locateCodex):
     },
 
     signIn: (signal, report) =>
-      withServer({ signal }, async (server) => {
+      withServer(signal, async (server) => {
         let loginId: string | undefined;
         const completed = new Promise<void>((resolve, reject) => {
           server.onNotification = (method, params) => {
@@ -453,39 +479,46 @@ export const createCodexProvider = (locate: () => Program | null = locateCodex):
         );
       }
       const cwd = await mkdtemp(path.join(tmpdir(), "bloom-codex-"));
-      try {
-        const imagePaths: string[] = [];
-        for (const [index, image] of images.entries()) {
-          const file = path.join(cwd, `input-${index + 1}.${image.extension}`);
-          await writeFile(file, image.bytes);
-          imagePaths.push(file);
-        }
-        return await withServer({ cwd, signal }, async (server) => {
-          const { account } = await server.request<AccountAnswer>("account/read", {
-            refreshToken: false,
-          });
-          requirePlanWithImages(account);
-          const models = await server
-            .request<{ data?: { id: string }[] }>("model/list")
-            .catch(() => ({ data: [] }));
-          const hasPreferred = models.data?.some((model) => model.id === PREFERRED_TEXT_MODEL);
-          const { thread } = await server.request<{ thread: { id: string } }>("thread/start", {
-            // Without a name, Codex uses its default model.
-            ...(hasPreferred ? { model: PREFERRED_TEXT_MODEL } : {}),
-            cwd,
-            ephemeral: true,
-            sandbox: "read-only",
-            approvalPolicy: "never",
-            baseInstructions: BASE_INSTRUCTIONS,
-            developerInstructions: requestInstructions(imagePaths),
-            config: { model_reasoning_effort: "low", web_search: "disabled" },
-          });
-          const outcome = await runTurn(server, thread.id, prompt);
-          if (!outcome.image) throw await explainMissingImage(server, outcome);
-          return takeImage(outcome.image);
-        });
-      } finally {
+      let server: AppServer | undefined;
+      // The process works in the folder, which Windows removes only when the process is gone.
+      const cleanUp = async () => {
+        await server?.close();
         await rm(cwd, { recursive: true, force: true }).catch(() => {});
+      };
+      try {
+        const imagePaths = await writeInputImages(cwd, images);
+        signal.throwIfAborted();
+        server = startServer({ cwd, signal });
+        await server.initialize();
+        const { account } = await server.request<AccountAnswer>("account/read", {
+          refreshToken: false,
+        });
+        const problem = findPlanProblem(account);
+        if (problem) throw problem;
+        const models = await server
+          .request<{ data?: { id: string }[] }>("model/list")
+          .catch(() => ({ data: [] }));
+        const hasPreferred = models.data?.some((model) => model.id === PREFERRED_TEXT_MODEL);
+        const { thread } = await server.request<{ thread: { id: string } }>("thread/start", {
+          // Without a name, Codex uses its default model.
+          ...(hasPreferred ? { model: PREFERRED_TEXT_MODEL } : {}),
+          cwd,
+          ephemeral: true,
+          sandbox: "read-only",
+          approvalPolicy: "never",
+          baseInstructions: BASE_INSTRUCTIONS,
+          developerInstructions: requestInstructions(imagePaths),
+          config: { model_reasoning_effort: "low", web_search: "disabled" },
+        });
+        const outcome = await runTurn(server, thread.id, prompt);
+        if (!outcome.image) throw await explainMissingImage(server, outcome);
+        const bytes = await takeImage(outcome.image);
+        // Nobody waits for this, because Codex can take seconds to end.
+        void cleanUp();
+        return bytes;
+      } catch (error) {
+        await cleanUp();
+        throw error;
       }
     },
   };

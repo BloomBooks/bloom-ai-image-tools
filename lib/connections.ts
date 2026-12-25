@@ -1,6 +1,6 @@
 import type { ToolDefinition } from "../types";
 import type { SubscriptionProviderId, SubscriptionStatus } from "./subscriptionHost";
-import { SUBSCRIPTION_MODELS } from "./subscriptionModels";
+import { toolRunsInBrowser } from "./toolHelpers";
 
 /**
  * What the tools make their images with: one of the person's own plans, or OpenRouter. The
@@ -35,11 +35,6 @@ export const saveChosenConnection = (connection: ConnectionId) => {
   }
 };
 
-const isPlanReady = (
-  provider: SubscriptionProviderId,
-  statuses: readonly SubscriptionStatus[] | null,
-) => Boolean(statuses?.some((s) => s.providerId === provider && s.state === "ready"));
-
 export interface ConnectionFacts {
   hasOpenRouterKey: boolean;
   /** How the plans stand; null while that is not known. */
@@ -49,7 +44,10 @@ export interface ConnectionFacts {
 export const isConnectionReady = (
   connection: ConnectionId,
   { hasOpenRouterKey, statuses }: ConnectionFacts,
-): boolean => (connection === "openrouter" ? hasOpenRouterKey : isPlanReady(connection, statuses));
+): boolean =>
+  connection === "openrouter"
+    ? hasOpenRouterKey
+    : Boolean(statuses?.some((s) => s.providerId === connection && s.state === "ready"));
 
 /**
  * The connection in use. The person's choice stands even while it is not ready, because moving
@@ -63,13 +61,11 @@ export const resolveConnection = (
   chosen ??
   (facts.hasOpenRouterKey
     ? "openrouter"
-    : (SUBSCRIPTION_MODELS.map((model) => model.subscriptionProvider).find((provider) =>
-        isPlanReady(provider, facts.statuses),
-      ) ?? null));
+    : (CONNECTION_IDS.find((id) => isConnectionReady(id, facts)) ?? null));
 
 /** Why the connection in use cannot run a tool. */
 export type ConnectionProblem =
-  /** It has no engine that is good at this tool's job. */
+  /** It has no engine for this tool. */
   | "no-engine"
   | "not-ready"
   /** The host is still finding out whether it is ready. */
@@ -83,7 +79,7 @@ export const findConnectionProblem = (
   /** Whether the tool offers an engine now. */
   hasEngine: boolean,
 ): ConnectionProblem | null => {
-  if (tool.localOnly || tool.id === "remove_background") return null;
+  if (toolRunsInBrowser(tool)) return null;
   if (!hasEngine) return "no-engine";
   if (isConnectionReady(connection, facts)) return null;
   if (connection === "openrouter") return "not-ready";

@@ -68,7 +68,6 @@ export const PlanHeader: React.FC<PlanHeaderProps> = ({ status, onOpenSettings, 
   }
 
   const left = percentLeft(tightest);
-  const isLow = left < LOW_PERCENT;
   // The time matters only when nothing is left; otherwise it is in the tooltip.
   const leftText = describeLimitLeft(
     l10n,
@@ -96,18 +95,9 @@ export const PlanHeader: React.FC<PlanHeaderProps> = ({ status, onOpenSettings, 
     >
       <CreditsMeter
         label={inUse}
-        labelColor={isLow ? theme.colors.danger : theme.colors.textMuted}
         text={text}
         fractionLeft={left / 100}
-        progressProps={{
-          role: "progressbar",
-          "aria-valuemin": 0,
-          "aria-valuemax": 100,
-          "aria-valuenow": left,
-        }}
-        borderColor={isLow ? theme.colors.danger : theme.colors.border}
-        trackBackground={isLow ? theme.colors.dangerSubtle : theme.colors.surfaceAlt}
-        fillColor={isLow ? theme.colors.danger : theme.colors.accent}
+        isLow={left < LOW_PERCENT}
         tooltipLines={tooltipLines}
       />
     </ButtonBase>

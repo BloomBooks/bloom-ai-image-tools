@@ -6,7 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const computer = process.argv[2];
 console.log("Downloading the stand-in for Antigravity");
-await sleep(1200);
+// Long enough for the page, which asks once a second, to show it for a while.
+await sleep(2500);
 if (existsSync(path.join(computer, "installer-fails"))) {
   console.error("Fatal: Failed to download binary. Network or DNS issue? ya29.secret-token-value");
   process.exit(1);

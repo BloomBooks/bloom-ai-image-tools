@@ -10,7 +10,7 @@ import { modelMakesGifForTool, planImageRequest, predictOutputPixels } from "./i
 import type { PixelSize } from "./imageSizes";
 import { canUseLocalDummyModelWithoutApiKey } from "./localModels";
 import { getPricePerImageUsd, getTokenPricingForModel } from "./modelsCatalog";
-import { toolRequiresEditImage } from "./toolHelpers";
+import { toolRequiresEditImage, toolRunsInBrowser } from "./toolHelpers";
 import { type UpscaleHostTarget } from "./upscale";
 
 /**
@@ -69,7 +69,7 @@ export const referenceResolutionAsSent = (resolution: PixelSize | null | undefin
  */
 export const estimateToolRunCostUsd = (input: ToolRunCostInput): ToolRunCostEstimate | null => {
   const { tool, toolModel, params, target, referenceResolutions } = input;
-  if (tool.id === "remove_background" || tool.localOnly) return null;
+  if (toolRunsInBrowser(tool)) return null;
   const modelId = toolModel?.id;
   if (!modelId || canUseLocalDummyModelWithoutApiKey(modelId)) return null;
 

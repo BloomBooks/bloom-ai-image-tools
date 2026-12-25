@@ -72,12 +72,11 @@ export const describeSubscriptionError = (
 };
 
 /** Text of a program, folded away until the person wants it. */
-export const FoldedDetails: React.FC<{ text: string; open?: boolean }> = ({ text, open }) => {
+export const FoldedDetails: React.FC<{ text: string }> = ({ text }) => {
   const l10n = useL10n();
   return (
     <Box
       component="details"
-      open={open}
       data-testid="subscription-details"
       sx={{ mt: 0.5, fontSize: "0.875rem", "& summary": { cursor: "pointer" } }}
     >

@@ -36,13 +36,16 @@ const wait = (ms: number, signal: AbortSignal) =>
  * An ISubscriptionHost that is reached over HTTP. Every call is a POST of JSON, answered with
  * JSON; a call that fails is answered with an HTTP error status and `{ error: SubscriptionFailure }`:
  *
- *   status         { recheck?: boolean }          -> { statuses: SubscriptionStatus[] }
+ *   status         SubscriptionStatusOptions      -> { statuses: SubscriptionStatus[] }
  *   install        { providerId }                 -> {}
  *   sign-in        { providerId }                 -> {}
  *   cancel-setup   { providerId }                 -> {}
  *   images         SubscriptionImageRequest       -> { jobId: string }
  *   images/status  { jobId }                      -> SubscriptionImageJob
  *   images/cancel  { jobId }                      -> {}
+ *
+ * SubscriptionStatusOptions is `{ recheck?: boolean, providerId?: "chatgpt" | "google" }`; see
+ * getStatuses of ISubscriptionHost for what a host does with it.
  */
 export const createHttpSubscriptionHost = (
   baseUrl: string,
@@ -105,7 +108,8 @@ export const createHttpSubscriptionHost = (
 
   return {
     getStatuses: async (options) =>
-      (await call<{ statuses: SubscriptionStatus[] }>("status", options ?? {})).statuses,
+      (await call<{ statuses: SubscriptionStatus[] }>("status", options ?? {}, options?.providerId))
+        .statuses,
     install: (providerId) => call("install", { providerId }, providerId),
     signIn: (providerId) => call("sign-in", { providerId }, providerId),
     cancelSetup: (providerId) => call("cancel-setup", { providerId }, providerId),

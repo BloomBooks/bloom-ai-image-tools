@@ -29,7 +29,7 @@ const usd = (n: number | null) => (n === null ? "–" : `$${n.toFixed(3)}`);
 
 /** The models the editor offers for a tool, default first; the dummy model is for development only. */
 const offeredModels = (tool: ToolDefinition) =>
-  getToolModelOptions(tool)
+  getToolModelOptions(tool, null)
     .map((m) => m.id)
     .filter((id) => id !== LOCAL_DUMMY_MODEL_ID);
 
@@ -41,7 +41,7 @@ const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] 
   const [saved, setSaved] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const defaultId = saved?.[0] ?? resolveToolModelId(tool, {});
+  const defaultId = saved?.[0] ?? resolveToolModelId(tool, {}, null);
   const makeDefault = (model: string) => {
     setSaving(true);
     setSaveError(null);
@@ -49,7 +49,9 @@ const ToolCard = ({ tool, stats }: { tool: ToolDefinition; stats: ModelOnTool[] 
       .setToolDefault({
         tool: tool.id,
         model,
-        recommended: (saved ?? getRecommendedModelIds(tool)).filter((id) => offered.includes(id)),
+        recommended: (saved ?? getRecommendedModelIds(tool, null)).filter((id) =>
+          offered.includes(id),
+        ),
       })
       .then((r) => setSaved(r.recommendedModelIds))
       .catch((e: Error) => setSaveError(e.message))
@@ -304,7 +306,7 @@ export const ModelsByToolTab = () => {
               <tbody>
                 {untested.map((tool) => {
                   const offered = offeredModels(tool);
-                  const defaultId = resolveToolModelId(tool, {});
+                  const defaultId = resolveToolModelId(tool, {}, null);
                   const usesModel = offered.some((id) => toolRunCallsOpenRouter(tool, id));
                   return (
                     <tr key={tool.id}>

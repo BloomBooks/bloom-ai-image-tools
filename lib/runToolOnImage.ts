@@ -266,6 +266,14 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
           autoSizeResolution ?? targetImageResolution,
           toolModel?.supportedAspectRatios,
         )}`;
+  // Undefined when the shape is left to the model, so that the request names none.
+  const aspectRatioToRequest = plan.shapeLeftToModel
+    ? undefined
+    : resolveAspectRatioValue(
+        requestedAspectRatio,
+        autoSizeResolution ?? targetImageResolution,
+        toolModel?.supportedAspectRatios,
+      );
   const subscriptionModel = getSubscriptionModel(toolModel?.id);
   const modelTimingKey = usesLocalBackgroundRemoval
     ? "local-background-removal"
@@ -332,13 +340,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
       prompt: roster ? `${roster}\n\n${prompt}` : prompt,
       images: sourceImages,
       editImageCount: targetImageData ? 1 : 0,
-      aspectRatio: plan.shapeLeftToModel
-        ? undefined
-        : resolveAspectRatioValue(
-            requestedAspectRatio,
-            autoSizeResolution ?? targetImageResolution,
-            subscriptionModel.supportedAspectRatios,
-          ),
+      aspectRatio: aspectRatioToRequest,
       signal,
     });
     processedImageData = await applyPostProcessingPipeline(imageData, tool.postProcessingFunctions);
@@ -381,17 +383,10 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
 
   // Build image configuration from tool parameters.
   const imageConfig: ImageConfig = {
-    // A shape left to the model stays on "auto", so the request names none.
-    // For a GIF that also means no size is sent: the images API reads a size
+    // For a GIF, "auto" also means that no size is sent: the images API reads a size
     // as the size of each frame and refuses 1024x1024 for 9 frames
     // ("Requested resolution exceeds the current pixel budget").
-    aspectRatio: plan.shapeLeftToModel
-      ? AUTO_ASPECT_RATIO
-      : resolveAspectRatioValue(
-          requestedAspectRatio,
-          autoSizeResolution ?? targetImageResolution,
-          toolModel?.supportedAspectRatios,
-        ),
+    aspectRatio: aspectRatioToRequest ?? AUTO_ASPECT_RATIO,
     size: requestedSize,
     ...(plan.targetDimensions ? { targetDimensions: plan.targetDimensions } : {}),
   };

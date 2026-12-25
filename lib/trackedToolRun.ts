@@ -17,6 +17,7 @@ import {
 import { OpenRouterApiError } from "../services/openRouterService";
 import { SubscriptionError } from "./subscriptionHost";
 import { getSubscriptionModel } from "./subscriptionModels";
+import { toolRunsInBrowser } from "./toolHelpers";
 
 /**
  * How a generation attempt ended, for analytics. Kept to a small set of values rather than the
@@ -89,9 +90,9 @@ export const runToolOnImageReporting = async (
   // Not every "generation" costs anything: remove_background is done locally, and the free
   // Local Dummy model can be picked for any tool. Counting those alongside paid ones would
   // inflate the totals and drag average cost down. They are tagged rather than skipped -- the
-  // usage is still worth knowing, it just has to be filterable. The rule for a local-only tool
-  // is the one modelsCatalog uses, remove_background included; the model-level case is caught
-  // by spentCredits on success, which is the only thing that knows for certain.
+  // usage is still worth knowing, it just has to be filterable. runsLocally marks the tools that
+  // never call a model; the model-level case is caught by spentCredits on success, which is the
+  // only thing that knows for certain.
   const common = buildGenerateEventProperties({
     ...context,
     tool: args.tool,
@@ -101,7 +102,7 @@ export const runToolOnImageReporting = async (
     qualityByTool: args.qualityByTool,
     referenceCount: args.constrainedReferences.length,
     hasTargetImage: Boolean(args.targetImage),
-    runsLocally: args.tool.id === "remove_background" || !!args.tool.localOnly,
+    runsLocally: toolRunsInBrowser(args.tool),
   });
   try {
     const result = await runToolOnImage(args);

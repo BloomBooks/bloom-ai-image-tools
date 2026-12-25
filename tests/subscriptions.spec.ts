@@ -4,7 +4,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createServer, type ViteDevServer } from "vite";
-import { resetImageToolsPersistence } from "./playwright_helpers";
+import { ENV_KEY_SKIP_FLAG } from "../lib/authFlags";
+import {
+  closeSettingsDialog,
+  openSettingsDialog,
+  resetImageToolsPersistence,
+} from "./playwright_helpers";
 
 // Making images with the person's own ChatGPT or Google plan, from setting it up to the
 // picture. The whole path is the real one, dev server included, except the companies' programs:
@@ -62,6 +67,7 @@ const startWith = async (page: Page, files: string[], route = "/") => {
     "codex-used-percent",
     "codex-behavior.json",
     "codex-calls.jsonl",
+    "starts.jsonl",
   ]) {
     rmSync(path.join(computer, name), { force: true });
   }
@@ -70,19 +76,16 @@ const startWith = async (page: Page, files: string[], route = "/") => {
 };
 
 const openSettings = async (page: Page) => {
-  await page.getByRole("button", { name: /^Settings\s+•/i }).click();
+  await openSettingsDialog(page);
   // Looks again at the stand-in computer, which the test before this one may have left otherwise.
   await expect(page.getByRole("radiogroup")).toBeVisible();
 };
-const closeSettings = (page: Page) =>
-  page.getByRole("button", { name: "Close", exact: true }).click();
 const connectionCard = (page: Page, id: "chatgpt" | "google" | "openrouter") =>
   page.getByTestId(`plan-card-${id}`);
 const radio = (page: Page, id: "chatgpt" | "google" | "openrouter") =>
   connectionCard(page, id).getByRole("radio");
-const planCard = connectionCard;
 const expectState = (page: Page, provider: "chatgpt" | "google", state: string) =>
-  expect(planCard(page, provider)).toHaveAttribute("data-state", state, { timeout: 15_000 });
+  expect(connectionCard(page, provider)).toHaveAttribute("data-state", state, { timeout: 15_000 });
 
 const describeImage = async (page: Page) => {
   await page.getByRole("button", { name: "More", exact: true }).click();
@@ -108,13 +111,13 @@ test("Google: from not installed, by the buttons, to a picture without OpenRoute
   await expectState(page, "google", "not-installed");
   await expectState(page, "chatgpt", "not-installed");
   await expect(radio(page, "google")).toBeDisabled();
-  await planCard(page, "google").scrollIntoViewIfNeeded();
+  await connectionCard(page, "google").scrollIntoViewIfNeeded();
   await shot(page, "01-not-installed");
 
   await page.getByTestId("plan-google-install").click();
   await expectState(page, "google", "installing");
   await expect(page.getByTestId("subscription-details")).toBeVisible();
-  await planCard(page, "google").locator("summary").click();
+  await connectionCard(page, "google").locator("summary").click();
   await shot(page, "02-installing");
   await expectState(page, "google", "signed-out");
   await shot(page, "03-installed-signed-out");
@@ -123,11 +126,11 @@ test("Google: from not installed, by the buttons, to a picture without OpenRoute
   await expectState(page, "google", "signing-in");
   await shot(page, "04-signing-in");
   await expectState(page, "google", "ready");
-  await planCard(page, "google").scrollIntoViewIfNeeded();
+  await connectionCard(page, "google").scrollIntoViewIfNeeded();
   // Setting it up was the person's own doing, so it is chosen now.
   await expect(radio(page, "google")).toBeChecked();
   await shot(page, "05-ready");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
 
   // With no OpenRouter key, the tool runs on the plan without being told to.
   const go = await describeImage(page);
@@ -146,7 +149,7 @@ test("Google: an install that fails says why, and can be tried again", async ({ 
   await expectState(page, "google", "not-installed");
   await page.getByTestId("plan-google-install").click();
   await expectState(page, "google", "error");
-  const card = planCard(page, "google");
+  const card = connectionCard(page, "google");
   await card.locator("summary").click();
   await expect(card.getByTestId("subscription-details")).toContainText("Failed to download");
   await card.scrollIntoViewIfNeeded();
@@ -163,7 +166,7 @@ test("Google: a used-up limit is told once, and is not asked about again", async
   put("agy-behavior.json", '{"image":"limit"}');
   await openSettings(page);
   await expectState(page, "google", "ready");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await (await describeImage(page)).click();
   await expect(page.getByTestId("error-banner")).toContainText("Google plan allows", {
     timeout: 20_000,
@@ -180,7 +183,7 @@ test("Google: a batch makes one image at a time, and ends at the first failure",
   await startWith(page, ["installed-agy", "signed-in"], BATCH_ROUTE);
   await openSettings(page);
   await expectState(page, "google", "ready");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
 
   await page.getByRole("button", { name: /Enhance/i }).click();
   await page.getByText("Custom Edit", { exact: true }).click();
@@ -229,21 +232,23 @@ test("ChatGPT: signing in opens OpenAI's page, and the plan's limits show", asyn
   expect((await popup).url()).toBe("https://auth.openai.com/stand-in");
   await page.bringToFront();
   await expectState(page, "chatgpt", "ready");
-  await expect(planCard(page, "chatgpt").getByRole("progressbar")).toHaveCount(2);
+  await expect(connectionCard(page, "chatgpt").getByRole("progressbar")).toHaveCount(2);
   await expect(page.getByTestId("plan-chatgpt-account")).toContainText("name@example.com, Plus");
   await shot(page, "11-chatgpt-ready");
 });
 
 /** Plays OpenRouter, and counts what it is asked. No spec here may reach the real one. */
-const playOpenRouter = async (context: BrowserContext) => {
+const playOpenRouter = async (context: BrowserContext, account = { credits: 20, used: 15 }) => {
   const asked: string[] = [];
   await context.route("https://openrouter.ai/**", (route) => {
-    asked.push(route.request().url());
-    const isAccount = route.request().url().endsWith("/credits");
+    const url = route.request().url();
+    asked.push(url);
+    // The answer to the code with which OpenRouter sends the person back.
+    if (url.endsWith("/auth/keys")) return route.fulfill({ json: { key: "sk-or-stand-in" } });
     return route.fulfill({
       json: {
-        data: isAccount
-          ? { total_credits: 20, total_usage: 15 }
+        data: url.endsWith("/credits")
+          ? { total_credits: account.credits, total_usage: account.used }
           : { label: "k", limit: 5, limit_remaining: 3, usage: 2 },
       },
     });
@@ -275,7 +280,7 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(1);
   await connectionCard(page, "openrouter").scrollIntoViewIfNeeded();
   await shot(page, "12-openrouter-chosen");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   const credits = page.getByRole("link", { name: /left/ });
   await credits.hover();
   await expect(credits.locator("[data-role='credits-tooltip']")).toHaveCSS("opacity", "1");
@@ -293,7 +298,7 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await radio(page, "google").check();
   await connectionCard(page, "chatgpt").scrollIntoViewIfNeeded();
   await shot(page, "13-google-chosen");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your Google plan");
   await expect(page.getByText("OpenRouter Credits", { exact: true })).toHaveCount(0);
   askedOpenRouter.length = 0;
@@ -326,7 +331,7 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await shot(page, "22-credits-in-settings");
   await radio(page, "chatgpt").check();
   await shot(page, "15-chatgpt-chosen");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(improveQuality.getByTestId("weak-plan-warning")).toHaveCount(0);
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your ChatGPT plan");
 
@@ -337,7 +342,7 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expect(makeGif.getByTestId("connection-problem")).toBeVisible();
   await expect(makeGif.getByRole("button", { name: "Go", exact: true })).toHaveCount(0);
   await makeGif.getByRole("button", { name: "Open settings" }).click();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
 
   // The choice is there after a reload, and still nothing has gone to OpenRouter.
   expect(askedForWork(askedOpenRouter)).toEqual([]);
@@ -349,7 +354,7 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
 
   await openSettings(page);
   await radio(page, "openrouter").check();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(page.getByText("OpenRouter Credits", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "More", exact: true }).click(); // Closed by the reload.
   await page.getByText("Create an Image", { exact: true }).click();
@@ -370,7 +375,7 @@ test("a chosen plan that stops being ready stops the tools, and nothing takes it
   await expectState(page, "google", "ready");
   await provideOpenRouterKey(page);
   await radio(page, "google").check();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your Google plan");
   askedOpenRouter.length = 0;
 
@@ -378,14 +383,14 @@ test("a chosen plan that stops being ready stops the tools, and nothing takes it
   await openSettings(page);
   // A plan that is ready is asked again without a sign of it, so ask until it has noticed.
   await expect(async () => {
-    await closeSettings(page);
+    await closeSettingsDialog(page);
     await openSettings(page);
-    await expect(planCard(page, "google")).toHaveAttribute("data-state", "signed-out", {
+    await expect(connectionCard(page, "google")).toHaveAttribute("data-state", "signed-out", {
       timeout: 2000,
     });
   }).toPass({ timeout: 20_000 });
   await expect(radio(page, "google")).toBeChecked();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
 
   await expect(page.getByTestId("plan-in-use")).toHaveText("Your Google plan is not ready");
   await page.getByRole("button", { name: "More", exact: true }).click();
@@ -397,6 +402,140 @@ test("a chosen plan that stops being ready stops the tools, and nothing takes it
   expect(calls("codex-calls.jsonl")).toHaveLength(0);
 });
 
+test("coming back from OpenRouter's own sign-in page chooses OpenRouter", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  await playOpenRouter(context);
+  await startWith(page, ["installed-agy", "signed-in"]);
+  await page.evaluate(() => {
+    localStorage.setItem("bloom-ai-image-tools:connection", "google");
+    localStorage.setItem("openrouter_code_verifier", "a-verifier");
+  });
+  await page.goto(`${baseUrl}/?code=a-code`);
+  await expect(page.getByText("OpenRouter Credits", { exact: true })).toBeVisible();
+  await openSettings(page);
+  await expect(radio(page, "openrouter")).toBeChecked();
+});
+
+for (const [what, account, percent] of [
+  ["the key's limit", { credits: 20, used: 15 }, "60"], // $3 of $5, and $5 of $20.
+  ["the account's credits", { credits: 20, used: 18 }, "10"], // $3 of $5, and $2 of $20.
+] as const) {
+  test(`the header's OpenRouter bar follows ${what} when less is left of it`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(60_000);
+    await playOpenRouter(context, account);
+    await startWith(page, []);
+    await openSettings(page);
+    await provideOpenRouterKey(page);
+    await closeSettingsDialog(page);
+    const bar = page.getByRole("link", { name: /left of/ }).locator("[role='progressbar']");
+    await expect(bar).toHaveAttribute("aria-valuenow", percent);
+  });
+}
+
+test("while an image is being made, the connection stays, and then a finished setup takes over", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await context.route("https://auth.openai.com/**", (route) => route.fulfill({ body: "" }));
+  await startWith(page, ["installed-agy", "signed-in", "installed-codex"]);
+  put("agy-behavior.json", '{"delayMs":8000}');
+  await openSettings(page);
+  await expectState(page, "google", "ready");
+  await radio(page, "google").check();
+  await closeSettingsDialog(page);
+  await (await describeImage(page)).click();
+
+  await openSettings(page);
+  await expect(radio(page, "google")).toBeDisabled();
+  await expect(radio(page, "openrouter")).toBeDisabled();
+  await page.getByTestId("plan-chatgpt-sign-in").click();
+  await expectState(page, "chatgpt", "ready");
+  await expect(radio(page, "chatgpt")).toBeDisabled();
+  await expect(radio(page, "google")).toBeChecked();
+  expect(calls("agy-calls.jsonl")).toHaveLength(0); // The image is still to come.
+
+  await expect(radio(page, "chatgpt")).toBeChecked({ timeout: 20_000 });
+  await expect(radio(page, "google")).toBeEnabled();
+  expect(calls("agy-calls.jsonl")).toHaveLength(1);
+  await closeSettingsDialog(page);
+  await expect(resultImage(page)).toBeVisible();
+});
+
+test("after an image, only the plan that made it is looked at again", async ({ page }) => {
+  test.setTimeout(60_000);
+  const starts = (program: string) =>
+    calls("starts.jsonl").filter((line) => line.includes(`"program":"${program}"`)).length;
+  await startWith(page, ["installed-agy", "signed-in", "installed-codex", "codex-plan"]);
+  await openSettings(page);
+  await expectState(page, "google", "ready");
+  await expectState(page, "chatgpt", "ready");
+  await radio(page, "chatgpt").check();
+  put("codex-used-percent", "60");
+  await closeSettingsDialog(page);
+  const agyStarts = starts("agy");
+  await (await describeImage(page)).click();
+  await expect(resultImage(page)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("plan-in-use")).toContainText("40% left", { timeout: 15_000 });
+  expect(starts("agy")).toBe(agyStarts);
+});
+
+test("ChatGPT: a batch goes on after an ordinary failure, and ends at a used-up limit", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await startWith(page, ["installed-codex", "codex-plan"], BATCH_ROUTE);
+  await openSettings(page);
+  await expectState(page, "chatgpt", "ready");
+  await closeSettingsDialog(page);
+  await page.getByRole("button", { name: /Enhance/i }).click();
+  await page.getByText("Custom Edit", { exact: true }).click();
+  await page.getByTestId("input-prompt").fill("brighten it");
+  for (const slot of [1, 2]) await page.getByTestId(`batch-tick-book-image-${slot}`).click();
+  const go = page.getByRole("button", { name: "Go (2 Images)" });
+
+  put("codex-behavior.json", '{"image":"no-image"}');
+  await go.click();
+  await expect(page.getByTestId("error-banner")).toContainText("2 failed", { timeout: 30_000 });
+  expect(calls("codex-calls.jsonl")).toHaveLength(2);
+
+  put("codex-behavior.json", '{"image":"limit"}');
+  await go.click();
+  await expect(page.getByTestId("error-banner")).toContainText("ChatGPT plan allows", {
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("batch-run-status")).toBeEmpty();
+  expect(calls("codex-calls.jsonl")).toHaveLength(3);
+});
+
+test("in look-around mode the host's plans are neither offered nor asked about", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/__subscriptions/")) asked.push(request.url());
+  });
+  // The same page does ask where the tools can be used.
+  await startWith(page, ["installed-agy", "signed-in"], BATCH_ROUTE);
+  await expect(page.getByTestId("plan-in-use")).toBeVisible({ timeout: 8000 });
+  expect(asked.length).toBeGreaterThan(0);
+
+  await page.goto("about:blank");
+  asked.length = 0;
+  await page.goto(`${baseUrl}${BATCH_ROUTE}&playground=on`);
+  await page.getByTestId("playground-notice-dismiss").click();
+  await openSettingsDialog(page);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("radiogroup")).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
 test("without a host for plans, the settings hold only OpenRouter", async ({ page }) => {
   // The server of playwright.config.ts, where plans are off.
   await page.addInitScript(() => localStorage.setItem("bloom-ai-image-tools:connection", "google"));
@@ -404,9 +543,34 @@ test("without a host for plans, the settings hold only OpenRouter", async ({ pag
   await page.getByRole("button", { name: /^Settings\s+•/i }).click();
   await expect(page.getByTestId("openrouter-api-key-input")).toBeVisible();
   await expect(page.getByRole("radiogroup")).toHaveCount(0);
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(page.getByTestId("openrouter-connect-cta")).toBeVisible();
   await expect(page.getByTestId("plan-in-use")).toHaveCount(0);
+});
+
+test("the welcome explains OpenRouter with or without plans, and plans only where there are any", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await startWith(page, []);
+  // The server remembers a plan that the test before had ready, until somebody looks again.
+  await openSettings(page);
+  await expectState(page, "google", "not-installed");
+  await expectState(page, "chatgpt", "not-installed");
+  await page.addInitScript((envKeyFlag) => {
+    localStorage.clear();
+    sessionStorage.clear();
+    sessionStorage.setItem(envKeyFlag, "1");
+  }, ENV_KEY_SKIP_FLAG);
+  for (const [address, offersPlans] of [
+    [baseUrl, true],
+    ["/", false], // The server of playwright.config.ts, where plans are off.
+  ] as const) {
+    await page.goto(address);
+    const welcome = page.getByRole("dialog");
+    await expect(welcome).toContainText("a service that lets you pre-load credits");
+    await expect(welcome.getByText(/ChatGPT or Google plan/)).toHaveCount(offersPlans ? 1 : 0);
+  }
 });
 
 test("a free ChatGPT account is named, but cannot be chosen", async ({ page }) => {
@@ -437,9 +601,9 @@ test("the header shows what is left of the plan in use, and reads it again after
   await openSettings(page);
   await expectState(page, "chatgpt", "ready");
   // The settings page looks again when it opens, so the figures may still be the last test's.
-  await expect(planCard(page, "chatgpt")).toContainText("51% left");
+  await expect(connectionCard(page, "chatgpt")).toContainText("51% left");
   await radio(page, "chatgpt").check();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
 
   // The 5-hour limit has less left than the weekly one, with its 91%.
   await expect(bar).toHaveAttribute("aria-valuenow", "51");
@@ -457,9 +621,9 @@ test("the header shows what is left of the plan in use, and reads it again after
   await shot(page, "19-header-used-up");
 
   await openSettings(page);
-  await expect(planCard(page, "google")).toContainText("80% left");
+  await expect(connectionCard(page, "google")).toContainText("80% left");
   await radio(page, "google").check();
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(header).toContainText("Antigravity quota: 80% left");
   await header.hover();
   await shot(page, "20-header-google");
@@ -471,7 +635,7 @@ test("the header has no bar for a plan that reports no limits", async ({ page })
   put("signed-in", "no-limits@example.com");
   await openSettings(page);
   await expect(page.getByTestId("plan-google-account")).toContainText("no-limits@example.com");
-  await closeSettings(page);
+  await closeSettingsDialog(page);
   await expect(page.getByTestId("plan-in-use")).toHaveText("Using your Google plan");
   await expect(page.getByTestId("plan-in-use").getByRole("progressbar")).toHaveCount(0);
 });

@@ -33,7 +33,8 @@ export type OpenRouterCreditsHeaderProps = {
   creditsTooltipLabel: string;
   creditsTooltipLines: string[];
   creditsProgressFraction: number | null;
-  creditsProgressAriaProps: React.HTMLAttributes<HTMLElement>;
+  isCreditsLow: boolean;
+  hasCreditsError: boolean;
 
   // When true, the connected key has no per-key spending limit; show a warning that links
   // to OpenRouter's key settings so a lost key can't run up unbounded charges.
@@ -43,20 +44,10 @@ export type OpenRouterCreditsHeaderProps = {
   onOpenExternalUrl?: (url: string) => void;
 
   // Styling tokens (kept here so ImageToolsWorkspace remains the source of truth)
-  creditsLabelColor: string;
-  progressBorderColor: string;
-  progressTrackBackground: string;
-  progressFillColor: string;
-
   appColors: {
     accent: string;
     accentShadow: string;
     textOnAccent: string;
-    surface: string;
-    surfaceAlt: string;
-    border: string;
-    panelShadow: string;
-    textPrimary: string;
     danger: string;
   };
 };
@@ -67,13 +58,10 @@ export function OpenRouterCreditsHeader({
   creditsTooltipLabel,
   creditsTooltipLines,
   creditsProgressFraction,
-  creditsProgressAriaProps,
+  isCreditsLow,
+  hasCreditsError,
   showNoLimitWarning,
   onOpenExternalUrl,
-  creditsLabelColor,
-  progressBorderColor,
-  progressTrackBackground,
-  progressFillColor,
   appColors,
 }: OpenRouterCreditsHeaderProps) {
   const l10n = useL10n();
@@ -165,12 +153,9 @@ export function OpenRouterCreditsHeader({
       >
         <CreditsMeter
           label={l10n("AiImageEditor.Credits.OpenRouterCredits", "OpenRouter Credits")}
-          labelColor={creditsLabelColor}
           fractionLeft={creditsProgressFraction}
-          progressProps={creditsProgressAriaProps}
-          borderColor={progressBorderColor}
-          trackBackground={progressTrackBackground}
-          fillColor={progressFillColor}
+          isLow={isCreditsLow}
+          hasError={hasCreditsError}
           tooltipLines={creditsTooltipLines}
         />
       </Box>

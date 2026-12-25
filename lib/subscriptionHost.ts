@@ -95,13 +95,22 @@ export interface SubscriptionImageRequest {
   aspectRatio?: string;
 }
 
+export interface SubscriptionStatusOptions {
+  recheck?: boolean;
+  providerId?: SubscriptionProviderId;
+}
+
 export interface ISubscriptionHost {
   /**
    * How each provider stands. One that this host does not support is left out. Answers at
-   * once, with "checking" for what is not known yet, and the editor asks again. `recheck`
-   * looks at everything afresh.
+   * once, with "checking" for what is not known yet, and the editor asks again.
+   *
+   * `recheck` with a `providerId` looks at that provider afresh and leaves the others alone.
+   * Without one it looks at them all, and then the host may pass over a provider that it found
+   * ready a moment ago, because a look can start a slow program. The answer always tells of
+   * every provider.
    */
-  getStatuses(options?: { recheck?: boolean }): Promise<SubscriptionStatus[]>;
+  getStatuses(options?: SubscriptionStatusOptions): Promise<SubscriptionStatus[]>;
   /** Start installing the provider's program. The statuses then tell how it goes. */
   install(providerId: SubscriptionProviderId): Promise<void>;
   /** Start signing in. The statuses then tell how it goes. */
@@ -144,6 +153,6 @@ const RUN_ENDING_CODES: readonly SubscriptionErrorCode[] = [
  * free allowance is small and its terms leave no room for a program that keeps asking, so
  * there any failure ends the batch.
  */
-export const subscriptionFailureEndsBatch = (error: unknown): boolean =>
+export const subscriptionFailureEndsBatch = (error: unknown): error is SubscriptionError =>
   error instanceof SubscriptionError &&
   (error.providerId === "google" || RUN_ENDING_CODES.includes(error.code));

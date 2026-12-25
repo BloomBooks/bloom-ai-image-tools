@@ -6,9 +6,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionProviderId, SubscriptionState } from "../../../lib/subscriptionHost";
 import { solidPng } from "../../../tests/plan-stand-ins/images.mjs";
+import type { InputImage } from "../provider";
 import { SubscriptionService } from "../service";
 import { createStandInProviders } from "../standIns";
 
+const SCRIPTS_FOLDER = path.resolve("vite-plugins/subscriptions");
 let computer = "";
 let service: SubscriptionService;
 const log: string[] = [];
@@ -27,6 +29,17 @@ const statusOf = (id: SubscriptionProviderId) =>
 const waitFor = (id: SubscriptionProviderId, state: SubscriptionState) =>
   vi.waitFor(() => expect(statusOf(id).state).toBe(state), { timeout: 15_000, interval: 50 });
 
+const starts = () => calls("starts.jsonl") as { program: string; command: string; pid: number }[];
+const isRunning = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+const picture = (...color: [number, number, number]) => solidPng(4, 4, color).toString("base64");
+const asDataUrl = (base64: string) => `data:image/png;base64,${base64}`;
+
 const makeImage = async (request: object) => {
   const jobId = service.startImage({ prompt: "a fox", images: [], ...request });
   for (;;) {
@@ -43,9 +56,8 @@ const failureOf = async (request: object) => {
 beforeEach(() => {
   computer = mkdtempSync(path.join(tmpdir(), "plan-stand-ins-"));
   log.length = 0;
-  service = new SubscriptionService(
-    createStandInProviders(computer, path.resolve("vite-plugins/subscriptions")),
-    (message) => log.push(message),
+  service = new SubscriptionService(createStandInProviders(computer, SCRIPTS_FOLDER), (message) =>
+    log.push(message),
   );
 });
 afterEach(async () => {
@@ -156,6 +168,22 @@ describe("making an image with a Google plan", { timeout: 30_000 }, () => {
     });
     await vi.waitFor(() => expect(calls("agy-calls.jsonl")).toMatchObject([{ prompt: "b" }]), 8000);
   });
+
+  it("asks for no image when it is cancelled while the files are being written", async () => {
+    const [, google] = createStandInProviders(computer, SCRIPTS_FOLDER);
+    const controller = new AbortController();
+    const image: InputImage = {
+      type: "png",
+      get bytes() {
+        controller.abort();
+        return solidPng(4, 4, [9, 9, 9]);
+      },
+    };
+    await expect(
+      google.makeImage({ prompt: "a fox", images: [image] }, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(starts().map(({ command }) => command)).not.toContain("-p");
+  });
 });
 
 describe("ChatGPT", { timeout: 30_000 }, () => {
@@ -211,7 +239,7 @@ describe("ChatGPT", { timeout: 30_000 }, () => {
     put("codex-plan", "plus");
     await waitFor("chatgpt", "ready");
     put("codex-used-percent", "60");
-    const [during] = service.getStatuses({ recheck: true });
+    const [during] = service.getStatuses({ recheck: true, providerId: "chatgpt" });
     expect(during).toMatchObject({ state: "ready", isRefreshing: true });
     expect(during.usage![0].usedPercent).toBe(28);
     await vi.waitFor(() => expect(statusOf("chatgpt").isRefreshing).toBeUndefined(), 10_000);
@@ -224,6 +252,68 @@ describe("ChatGPT", { timeout: 30_000 }, () => {
     const prompt = 'A "fox"\nand a hen';
     expect(await makeImage({ providerId: "chatgpt", prompt })).toMatchObject({ state: "done" });
     expect(calls("codex-calls.jsonl")).toEqual([{ prompt, images: [] }]);
+  });
+
+  it("passes the pictures of an edit in order, and removes its copies afterwards", async () => {
+    put("installed-codex");
+    put("codex-plan", "plus");
+    const pictures = [picture(250, 0, 0), picture(0, 250, 0), picture(0, 0, 250)];
+    const job = await makeImage({ providerId: "chatgpt", images: pictures.map(asDataUrl) });
+    expect(job).toMatchObject({ state: "done" });
+    const [{ images }] = calls("codex-calls.jsonl") as {
+      images: { path: string; base64: string }[];
+    }[];
+    expect(images.map(({ base64 }) => base64)).toEqual(pictures);
+    await vi.waitFor(() => expect(existsSync(path.dirname(images[0].path))).toBe(false), 5000);
+  });
+
+  it("refuses more pictures than Codex takes, without starting it", async () => {
+    put("installed-codex");
+    put("codex-plan", "plus");
+    const images = Array<string>(6).fill(asDataUrl(picture(1, 2, 3)));
+    expect(await failureOf({ providerId: "chatgpt", images })).toMatchObject({ code: "bad-input" });
+    expect(starts()).toEqual([]);
+  });
+
+  it("gives the page no sign-in address but OpenAI's", async () => {
+    put("installed-codex");
+    put("codex-sign-in-waits");
+    await waitFor("chatgpt", "signed-out");
+    for (const address of ["https://auth.openai.com.evil.example/", "http://auth.openai.com/"]) {
+      put("codex-sign-in-url", address);
+      service.signIn("chatgpt");
+      await waitFor("chatgpt", "error");
+      expect(statusOf("chatgpt").error).toMatchObject({ during: "sign-in", code: "failed" });
+      expect(statusOf("chatgpt").signInUrl).toBeUndefined();
+    }
+  });
+
+  it("can make another image at once after one is cancelled", async () => {
+    put("installed-codex");
+    put("codex-plan", "plus");
+    put("codex-lingers");
+    put("codex-behavior.json", '{"image":"never"}');
+    const first = service.startImage({ providerId: "chatgpt", prompt: "a", images: [] });
+    await vi.waitFor(() => expect(calls("codex-calls.jsonl")).toHaveLength(1), 8000);
+    service.cancelJob(first);
+    rmSync(path.join(computer, "codex-behavior.json"));
+    // Codex would take 5 seconds to be given up on, if it were asked to end by itself.
+    await vi.waitFor(() => service.startImage({ providerId: "chatgpt", prompt: "b", images: [] }), {
+      timeout: 3000,
+    });
+    expect(isRunning(starts()[0].pid)).toBe(false);
+    await vi.waitFor(() => expect(calls("codex-calls.jsonl")).toHaveLength(2), 8000);
+  });
+
+  it("gives a finished image without waiting for Codex to end, and stops it on dispose", async () => {
+    put("installed-codex");
+    put("codex-plan", "plus");
+    put("codex-lingers");
+    expect(await makeImage({ providerId: "chatgpt" })).toMatchObject({ state: "done" });
+    const [{ pid }] = starts();
+    expect(isRunning(pid)).toBe(true);
+    service.dispose();
+    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), 1000);
   });
 
   it("tells why there is no image, and when a used-up limit ends", async () => {
@@ -246,7 +336,7 @@ describe("ChatGPT", { timeout: 30_000 }, () => {
 describe("Google's account and quota", { timeout: 30_000 }, () => {
   const usageReads = () => readFileSync(path.join(computer, "agy-usage-reads"), "utf8").length;
   const recheck = async () => {
-    service.getStatuses({ recheck: true });
+    service.getStatuses({ recheck: true, providerId: "google" });
     await vi.waitFor(() => expect(statusOf("google").isRefreshing).toBeUndefined(), 10_000);
   };
 
@@ -271,7 +361,57 @@ describe("Google's account and quota", { timeout: 30_000 }, () => {
     expect(usageReads()).toBe(2);
     expect(statusOf("google").usage![0].usedPercent).toBeCloseTo(30);
   });
+
+  it("does not keep a quota that it began to read before an image was made", async () => {
+    put("installed-agy");
+    put("signed-in");
+    put("agy-quota-left", "0.8");
+    put("agy-usage-delay-ms", "4000");
+    const [, google] = createStandInProviders(computer, SCRIPTS_FOLDER);
+    const slowCheck = google.check();
+    await vi.waitFor(() => expect(usageReads()).toBe(1), 8000);
+    await google.makeImage({ prompt: "a fox", images: [] }, new AbortController().signal);
+    await slowCheck;
+    expect(usageReads()).toBe(1);
+
+    rmSync(path.join(computer, "agy-usage-delay-ms"));
+    put("agy-quota-left", "0.7");
+    expect((await google.check()).usage![0].usedPercent).toBeCloseTo(30);
+  });
 });
+
+it(
+  "gives neither program its own company's API keys, which could be billed",
+  { timeout: 60_000 },
+  async () => {
+    for (const name of ["OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
+      vi.stubEnv(name, "a-key");
+    }
+    try {
+      put("installed-agy");
+      put("installed-codex");
+      for (const providerId of ["google", "chatgpt"] as const) {
+        await waitFor(providerId, "signed-out");
+        service.signIn(providerId);
+        await waitFor(providerId, "ready");
+        expect(await makeImage({ providerId })).toMatchObject({ state: "done" });
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(new Set(starts().map(({ program, command }) => `${program} ${command}`))).toEqual(
+      new Set(["agy login", "agy usage", "agy models", "agy -p", "codex app-server"]),
+    );
+    // Each still sees the keys of the other company, which shows that the stand-ins do look.
+    for (const { program, apiKeys } of calls("starts.jsonl")) {
+      expect(apiKeys).toEqual(
+        program === "agy"
+          ? ["OPENAI_API_KEY", "CODEX_API_KEY"]
+          : ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+      );
+    }
+  },
+);
 
 it("keeps emails out of the log and the error details", { timeout: 60_000 }, async () => {
   for (const name of ["installed-agy", "signed-in", "installed-codex"]) put(name);

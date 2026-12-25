@@ -207,13 +207,13 @@ const listTools = async (
     })),
   });
   const described = tools.map((tool) => {
-    const usualModelId = resolveToolModelId(tool, modelByTool);
+    const usualModelId = resolveToolModelId(tool, modelByTool, null);
     return {
       id: tool.id,
       title: tool.title,
       description: tool.description,
       costsMoney: toolRunCallsOpenRouter(tool, usualModelId),
-      models: getToolModelOptions(tool)
+      models: getToolModelOptions(tool, null)
         .map(({ id, name }) => ({ id, name }))
         .sort((a, b) => Number(b.id === usualModelId) - Number(a.id === usualModelId)),
       parameters: tool.parameters
@@ -307,14 +307,14 @@ const prepareRun = async (
   const params = resolveHeadlessParams(tool, request.params ?? {});
 
   const saved = await loadBookState(request, files);
-  const options = getToolModelOptions(tool);
+  const options = getToolModelOptions(tool, null);
   if (request.modelId && !options.some((model) => model.id === request.modelId)) {
     throw new Error(
       `${tool.title} cannot run on "${request.modelId}". It can run on: ${options.map((model) => model.id).join(", ")}.`,
     );
   }
   const modelId =
-    request.modelId ?? resolveToolModelId(tool, normalizeModelByTool(saved?.modelByTool));
+    request.modelId ?? resolveToolModelId(tool, normalizeModelByTool(saved?.modelByTool), null);
   const toolModel = getModelInfoById(modelId);
   if (!toolModel) throw new Error(`The model catalog has no model "${modelId}".`);
   const costsMoney = toolRunCallsOpenRouter(tool, modelId);

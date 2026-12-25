@@ -56,31 +56,33 @@ describe("reading saved model choices back", () => {
 describe("per-tool model resolution", () => {
   it("defaults a tool with no modelIds to the full catalog with the catalog default recommended", () => {
     const tool = getTool("generate_image");
-    const optionIds = getToolModelOptions(tool).map((m) => m.id);
+    const optionIds = getToolModelOptions(tool, null).map((m) => m.id);
 
     expect(optionIds).toContain(NANO_BANANA_3);
     expect(optionIds).toContain(SUNBURST);
-    expect(getRecommendedModelIds(tool)).toEqual([DEFAULT_MODEL?.id]);
-    expect(resolveToolModelId(tool, {})).toBe(DEFAULT_MODEL?.id);
+    expect(getRecommendedModelIds(tool, null)).toEqual([DEFAULT_MODEL?.id]);
+    expect(resolveToolModelId(tool, {}, null)).toBe(DEFAULT_MODEL?.id);
     // Default (recommended) model is ordered first.
     expect(optionIds[0]).toBe(DEFAULT_MODEL?.id);
   });
 
   it("recommends GPT Image 2.5 Sunburst for the break-comic tool", () => {
     const tool = getTool("break_comic_into_images");
-    const optionIds = getToolModelOptions(tool).map((m) => m.id);
+    const optionIds = getToolModelOptions(tool, null).map((m) => m.id);
 
-    expect(getRecommendedModelIds(tool)).toEqual([SUNBURST]);
-    expect(resolveToolModelId(tool, {})).toBe(SUNBURST);
+    expect(getRecommendedModelIds(tool, null)).toEqual([SUNBURST]);
+    expect(resolveToolModelId(tool, {}, null)).toBe(SUNBURST);
     // Default (recommended) model is listed first.
     expect(optionIds[0]).toBe(SUNBURST);
   });
 
   it("honors a valid persisted choice but falls back when it is no longer an option", () => {
     const tool = getTool("generate_image");
-    expect(resolveToolModelId(tool, { generate_image: NANO_BANANA_3 })).toBe(NANO_BANANA_3);
+    expect(resolveToolModelId(tool, { generate_image: NANO_BANANA_3 }, null)).toBe(NANO_BANANA_3);
     // Unknown / removed model id -> first recommended.
-    expect(resolveToolModelId(tool, { generate_image: "made/up-model" })).toBe(DEFAULT_MODEL?.id);
+    expect(resolveToolModelId(tool, { generate_image: "made/up-model" }, null)).toBe(
+      DEFAULT_MODEL?.id,
+    );
   });
 
   it("moves a choice saved on a replaced model to the model that replaced it", () => {
@@ -91,7 +93,7 @@ describe("per-tool model resolution", () => {
       "google/gemini-nano-banana-2.1",
     ]) {
       expect(getModelInfoById(removed)).toBeNull();
-      expect(resolveToolModelId(tool, { generate_image: removed })).toBe(NANO_BANANA_3);
+      expect(resolveToolModelId(tool, { generate_image: removed }, null)).toBe(NANO_BANANA_3);
     }
   });
 
@@ -100,14 +102,14 @@ describe("per-tool model resolution", () => {
       ...getTool("generate_image"),
       modelIds: [SUNBURST, "openai/gpt-image-2.6-sunburst"],
     };
-    expect(resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" })).toBe(
-      SUNBURST,
-    );
+    expect(
+      resolveToolModelId(tool, { generate_image: "google/gemini-3.1-flash-image" }, null),
+    ).toBe(SUNBURST);
   });
 
   it("treats a single-option tool as not editable", () => {
     const tool: ToolDefinition = { ...getTool("generate_image"), modelIds: [NANO_BANANA_3] };
-    expect(getToolModelOptions(tool).map((m) => m.id)).toEqual([NANO_BANANA_3]);
+    expect(getToolModelOptions(tool, null).map((m) => m.id)).toEqual([NANO_BANANA_3]);
   });
 });
 

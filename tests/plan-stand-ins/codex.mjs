@@ -5,18 +5,23 @@
 //                        makes it, unless `codex-sign-in-waits` is there.
 //   codex-workspace      the name of that person's workspace, if any
 //   codex-used-percent   how much of the 5-hour limit is used; 28 without it
-//   codex-behavior.json  { "image": "ok" | "limit" | "no-image" }
+//   codex-sign-in-url    the page to sign in on, in place of OpenAI's
+//   codex-lingers        the program does not end when it is told to
+//   codex-behavior.json  { "image": "ok" | "limit" | "no-image" | "never" }
 //   codex-calls.jsonl    written here: one line for each image that was asked for
+//   starts.jsonl         written here: one line for each start of the program (see starts.mjs)
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { solidPng } from "./images.mjs";
+import { noteStart } from "./starts.mjs";
 
 const computer = process.argv[2];
 const at = (name) => path.join(computer, name);
 const read = (name) => (existsSync(at(name)) ? readFileSync(at(name), "utf8") : null);
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const threadId = "thread-1";
+noteStart(computer, "codex", process.argv[3]);
 let instructions = "";
 
 const answers = {
@@ -51,7 +56,11 @@ const answers = {
         send({ method: "account/login/completed", params: { loginId: "login-1", success: true } });
       }, 1500);
     }
-    return { type: "chatgpt", loginId: "login-1", authUrl: "https://auth.openai.com/stand-in" };
+    return {
+      type: "chatgpt",
+      loginId: "login-1",
+      authUrl: read("codex-sign-in-url") ?? "https://auth.openai.com/stand-in",
+    };
   },
   "model/list": () => ({ data: [{ id: "gpt-6-luna" }] }),
   "thread/start": (params) => {
@@ -64,12 +73,17 @@ const answers = {
   },
   "turn/start": (params) => {
     const paths = /exactly this JSON array, in this order: (.*)$/m.exec(instructions)?.[1];
+    const images = (paths ? JSON.parse(paths) : []).map((file) => ({
+      path: file,
+      base64: readFileSync(file, "base64"),
+    }));
     appendFileSync(
       at("codex-calls.jsonl"),
-      `${JSON.stringify({ prompt: params.input[0].text, images: paths ? JSON.parse(paths) : [] })}\n`,
+      `${JSON.stringify({ prompt: params.input[0].text, images })}\n`,
     );
     setTimeout(() => {
       const { image = "ok" } = JSON.parse(read("codex-behavior.json") ?? "{}");
+      if (image === "never") return;
       if (image === "ok") {
         const item = {
           type: "imageGeneration",
@@ -97,4 +111,7 @@ lines.on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (id !== undefined) send({ id, result: answers[method](params) });
 });
-lines.on("close", () => process.exit(0));
+lines.on("close", () => {
+  if (existsSync(at("codex-lingers"))) setInterval(() => {}, 1000);
+  else process.exit(0);
+});

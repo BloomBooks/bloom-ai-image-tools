@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   ISubscriptionHost,
   SubscriptionProviderId,
   SubscriptionState,
   SubscriptionStatus,
+  SubscriptionStatusOptions,
 } from "./subscriptionHost";
 
 /** The states that end by themselves, so that the host has to be asked again. */
@@ -12,12 +13,71 @@ const POLL_MS = 1000;
 /** Someone who comes back to the page after this long finds the limits looked at again. */
 const LOOK_AGAIN_AFTER_MS = 10 * 60_000;
 
-export interface SubscriptionSetup {
+export interface SubscriptionKnowledge {
   /** One for each provider that the host supports; null until the host has answered. */
   statuses: SubscriptionStatus[] | null;
-  /** Whether it is known which plans are ready. True as well when there is no host to ask. */
+  /** Whether it is known which plans are ready. True as well when the host does not answer. */
   isSettled: boolean;
-  /** Look at everything afresh. `providerId` says which plan the person asked about, if any. */
+}
+
+const NOTHING_KNOWN: SubscriptionKnowledge = { statuses: null, isSettled: false };
+
+/**
+ * Asks the host how its providers stand, and asks again while one of them is in a passing state.
+ * `onChange` hears only of an answer that differs from the one before, so that the workspace
+ * does not render again for nothing.
+ */
+export const followSubscriptionStatuses = (
+  host: Pick<ISubscriptionHost, "getStatuses">,
+  onChange: (knowledge: SubscriptionKnowledge) => void,
+) => {
+  let known = NOTHING_KNOWN;
+  // Only the newest question's answer counts, so a slow answer cannot undo a newer one.
+  let newestQuestion = 0;
+  let lookedAtAllAt = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const learn = (next: SubscriptionKnowledge) => {
+    if (JSON.stringify(next) !== JSON.stringify(known)) {
+      known = next;
+      onChange(next);
+    }
+    if (known.statuses?.some((s) => s.isRefreshing || PASSING_STATES.includes(s.state))) {
+      timer = setTimeout(() => void ask(), POLL_MS);
+    }
+  };
+
+  const ask = async (options?: SubscriptionStatusOptions) => {
+    clearTimeout(timer);
+    const question = ++newestQuestion;
+    if (options?.recheck && !options.providerId) lookedAtAllAt = Date.now();
+    try {
+      const statuses = await host.getStatuses(options);
+      if (question !== newestQuestion) return;
+      learn({ statuses, isSettled: statuses.every((status) => status.state !== "checking") });
+    } catch (error) {
+      console.warn("[subscriptions] The host did not say how the plans stand.", error);
+      if (question !== newestQuestion) return;
+      // With no answer so far there is nothing to wait for: the next recheck asks again.
+      learn(known.statuses ? known : { statuses: null, isSettled: true });
+    }
+  };
+
+  return {
+    ask,
+    /** Never on a timer alone: Google asks programs not to read its quota with nobody there. */
+    onPageShown: () => {
+      if (Date.now() - lookedAtAllAt >= LOOK_AGAIN_AFTER_MS) void ask({ recheck: true });
+    },
+    stop: () => {
+      newestQuestion++;
+      clearTimeout(timer);
+    },
+  };
+};
+
+export interface SubscriptionSetup extends SubscriptionKnowledge {
+  /** Look afresh at one provider, or at all of them. */
   recheck: (providerId?: SubscriptionProviderId) => void;
   install: (providerId: SubscriptionProviderId) => void;
   signIn: (providerId: SubscriptionProviderId) => void;
@@ -28,72 +88,40 @@ export interface SubscriptionSetup {
 export const useSubscriptionStatuses = (
   host: ISubscriptionHost | null | undefined,
 ): SubscriptionSetup => {
-  const [statuses, setStatuses] = useState<SubscriptionStatus[] | null>(null);
-  const [didNotAnswer, setDidNotAnswer] = useState(false);
-  // Only the newest question's answer counts, so a slow answer cannot undo a newer one.
-  const questionRef = useRef(0);
-  const recheckedAtRef = useRef(Date.now());
-
-  const ask = useCallback(
-    async (options?: { recheck?: boolean }) => {
-      if (!host) return;
-      const question = ++questionRef.current;
-      if (options?.recheck) recheckedAtRef.current = Date.now();
-      try {
-        const answer = await host.getStatuses(options);
-        if (question !== questionRef.current) return;
-        setStatuses(answer);
-        setDidNotAnswer(false);
-      } catch (error) {
-        console.warn("[subscriptions] The host did not say how the plans stand.", error);
-        if (question !== questionRef.current) return;
-        // A new array, so that the wait for a passing state goes on. With no answer so far, the
-        // next recheck asks again.
-        setStatuses((prev) => prev && [...prev]);
-        setDidNotAnswer(true);
-      }
-    },
-    [host],
-  );
+  const [knowledge, setKnowledge] = useState(NOTHING_KNOWN);
+  const followerRef = useRef<ReturnType<typeof followSubscriptionStatuses> | null>(null);
 
   useEffect(() => {
-    setStatuses(null);
-    void ask();
-    return () => {
-      questionRef.current++;
-    };
-  }, [ask]);
-
-  useEffect(() => {
-    if (!statuses?.some((s) => s.isRefreshing || PASSING_STATES.includes(s.state))) return;
-    const timer = setTimeout(() => void ask(), POLL_MS);
-    return () => clearTimeout(timer);
-  }, [statuses, ask]);
-
-  // Never on a timer alone: Google asks programs not to read its quota with nobody there.
-  useEffect(() => {
+    setKnowledge(NOTHING_KNOWN);
+    if (!host) return;
+    const follower = followSubscriptionStatuses(host, setKnowledge);
+    followerRef.current = follower;
+    void follower.ask();
     const onVisible = () => {
-      if (document.hidden || Date.now() - recheckedAtRef.current < LOOK_AGAIN_AFTER_MS) return;
-      void ask({ recheck: true });
+      if (!document.hidden) follower.onPageShown();
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [ask]);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      follower.stop();
+      followerRef.current = null;
+    };
+  }, [host]);
 
   return useMemo(() => {
     const doThenAsk = (action: Promise<void> | undefined) =>
       void Promise.resolve(action)
         .catch((error: unknown) => console.warn("[subscriptions]", error))
-        .then(() => ask());
+        .then(() => followerRef.current?.ask());
     return {
-      statuses,
-      isSettled:
-        !host ||
-        (statuses ? statuses.every((status) => status.state !== "checking") : didNotAnswer),
-      recheck: () => void ask({ recheck: true }),
+      statuses: knowledge.statuses,
+      // With no host there is nothing to find out.
+      isSettled: !host || knowledge.isSettled,
+      recheck: (providerId) =>
+        void followerRef.current?.ask({ recheck: true, ...(providerId ? { providerId } : {}) }),
       install: (providerId) => doThenAsk(host?.install(providerId)),
       signIn: (providerId) => doThenAsk(host?.signIn(providerId)),
       cancelSetup: (providerId) => doThenAsk(host?.cancelSetup(providerId)),
     };
-  }, [statuses, didNotAnswer, ask, host]);
+  }, [knowledge, host]);
 };

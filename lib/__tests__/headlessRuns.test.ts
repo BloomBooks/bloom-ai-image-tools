@@ -45,7 +45,7 @@ const makeInit = (overrides: Partial<IBloomHostInitPayload> = {}): IBloomHostIni
       src: `http://localhost/${id}.png`,
       pageLabel: id,
       credits,
-      fileSha256: `hash of ${id}`,
+      fingerprint: `what ${id} shows`,
     })),
     references: [],
     httpBase: "http://localhost/api",
@@ -267,7 +267,7 @@ describe("run", () => {
       toolId: "change_style",
       incomingSlotId: imageId,
       sourceStyleId: kPrintStyle,
-      sourceSha256: `hash of ${imageId}`,
+      sourceFingerprint: `what ${imageId} shows`,
       credits,
     });
     const original = JSON.parse(store.get(`history/${sidecar.parentId}.json`)!);
@@ -334,7 +334,7 @@ describe("run", () => {
     // The four that start together are paid for before anything is known of their cost.
     expect(reply.results).toHaveLength(4);
     expect(reply.failures).toHaveLength(2);
-    expect(reply.failures[0].error).toMatch(/would go past the limit/);
+    expect(reply.failures[0].error).toMatch(/past the limit/);
   });
 
   it("runs a job whose estimate is exactly the limit, whatever the rounding", async () => {
@@ -344,6 +344,46 @@ describe("run", () => {
       makeFiles().files,
     )) as HeadlessRunReply;
     expect(reply.results).toHaveLength(3);
+  });
+
+  it("refuses a limit that is not an amount", async () => {
+    for (const maxCostUsd of [NaN, Infinity, -1, "5" as unknown as number, null as never]) {
+      await expect(
+        handleHeadlessRequest(styleRequest({ maxCostUsd }), makeFiles().files),
+      ).rejects.toThrow(/number of US dollars/);
+    }
+    expect(editImage).not.toHaveBeenCalled();
+  });
+
+  it("makes a picture that is named twice only once", async () => {
+    const reply = (await handleHeadlessRequest(
+      styleRequest({ imageIds: ["p1:0", "p2:0", "p1:0"] }),
+      makeFiles().files,
+    )) as HeadlessRunReply;
+    expect(editImage).toHaveBeenCalledTimes(2);
+    expect(reply.results.map((result) => result.imageId)).toEqual(["p1:0", "p2:0"]);
+  });
+
+  it("does not ask again for a picture when that could go past the limit", async () => {
+    const one = styleRequest({ imageIds: ["p1:0"] });
+    const total = await estimateTotal(one);
+    let requests = 0;
+    // As editImage does: an answer without a picture is charged for, and asked for again.
+    editImage.mockImplementation((...args) => {
+      const options = args[4] as EditImageOptions;
+      for (;;) {
+        options.beforeRequest!();
+        requests += 1;
+        bill(options, total);
+      }
+    });
+    const reply = (await handleHeadlessRequest(
+      { ...one, maxCostUsd: total * 2.5 },
+      makeFiles().files,
+    )) as HeadlessRunReply;
+    expect(requests).toBe(2);
+    expect(reply.failures[0].error).toMatch(/past the limit/);
+    expect(reply.spentUsd).toBeCloseTo(total * 2);
   });
 
   it("counts what was charged for an answer that held no picture", async () => {

@@ -58,10 +58,10 @@ export interface IBloomHostBookImage {
   /** The image's current IP credits as stored in the book. The editor carries
    *  these along edit chains and returns per-result credits on commit. */
   credits?: ImageCredits | null;
-  /** The SHA-256 of the picture's file, for a run without the window, which puts it on the record of
-   *  the result (ImageRecord.sourceSha256). Only the host can tell: `src` may serve the file
-   *  shrunk or converted. */
-  fileSha256?: string;
+  /** What the slot shows now, in a form that only the host reads: a run without the window puts it on
+   *  the record of the result (ImageRecord.sourceFingerprint), and the host compares it with what
+   *  the slot shows when it puts the result into the book. */
+  fingerprint?: string;
   /**
    * The resolution this slot wants, computed by the host from the size the
    * image container occupies on the page and the book's output medium (paper at

@@ -40,6 +40,7 @@ import {
   normalizeModelByTool,
   resolveToolModelId,
 } from "./modelsCatalog";
+import { isOverLimit, SpendingBudget } from "./spendingBudget";
 import { fetchOpenRouterKeyStatus } from "./openRouterKeyStatus";
 import { normalizeQualityByTool, normalizeReasoningByTool } from "./persistedToolSettings";
 import { getReferenceConstraints, toolRunCallsOpenRouter, toolSupportsBatch } from "./toolHelpers";
@@ -142,6 +143,7 @@ export interface HeadlessRunResult {
 
 export interface HeadlessRunReply {
   model: { id: string; name: string };
+  /** With the expected price for any answer that did not say what it cost. */
   spentUsd: number;
   results: HeadlessRunResult[];
   failures: { imageId: string; error: string }[];
@@ -317,12 +319,14 @@ const prepareRun = async (
   if (!toolModel) throw new Error(`The model catalog has no model "${modelId}".`);
   const costsMoney = toolRunCallsOpenRouter(tool, modelId);
 
-  if (!request.imageIds?.length) throw new Error("No picture was chosen.");
+  // Each picture once, however often it is named.
+  const imageIds = [...new Set(request.imageIds)];
+  if (!imageIds.length) throw new Error("No picture was chosen.");
   if (request.useFreeTestModel && !isLocalDummyModelOffered()) {
     throw new Error("The free test model is not offered here.");
   }
   const images = await Promise.all(
-    request.imageIds.map(async (id, index) => {
+    imageIds.map(async (id, index) => {
       const source = request.init.bookImages.find((image) => image.id === id);
       if (!source || source.isPlaceholder) throw new Error(`The book has no picture "${id}".`);
       const resolution = await getImageDimensions(source.src);
@@ -355,9 +359,6 @@ const prepareRun = async (
   };
 };
 
-/** Whether an amount is over the limit, by more than what adding fractions of a cent can cause. */
-const isOverLimit = (usd: number, limitUsd: number) => usd > limitUsd + 1e-6;
-
 /** Why a run must not start, or null when it may. */
 const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusal | null => {
   if (request.init.playgroundMode) {
@@ -374,8 +375,12 @@ const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusa
       message: "The AI Image Editor is not connected to OpenRouter.",
     };
   }
-  if (request.maxCostUsd === undefined) {
-    return { reason: "no-limit", message: "Say the most that a run may cost." };
+  // The request comes as JSON from a script, so the type is only a promise.
+  if (!Number.isFinite(request.maxCostUsd) || request.maxCostUsd! < 0) {
+    return {
+      reason: "no-limit",
+      message: "Say the most that a run may cost, as a number of US dollars.",
+    };
   }
   if (run.totalUsd === null) {
     return {
@@ -383,10 +388,10 @@ const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusa
       message: `There is no price for ${run.toolModel.name}, so its cost cannot be limited.`,
     };
   }
-  if (isOverLimit(run.totalUsd, request.maxCostUsd)) {
+  if (isOverLimit(run.totalUsd, request.maxCostUsd!)) {
     return {
       reason: "over-limit",
-      message: `This would cost about ${formatCost(run.totalUsd)}, which is more than the limit of ${formatCost(request.maxCostUsd)}.`,
+      message: `This would cost about ${formatCost(run.totalUsd)}, which is more than the limit of ${formatCost(request.maxCostUsd!)}.`,
     };
   }
   return null;
@@ -452,20 +457,15 @@ const run = async (
   const failures: HeadlessRunReply["failures"] = [];
   const attempts = { count: 0 };
   const signal = new AbortController().signal;
-  const maxCostUsd = request.maxCostUsd ?? 0;
-  let spentUsd = 0;
-  // What the runs that have not finished yet are expected to cost.
-  let committedUsd = 0;
+  // A job that is free of charge has nothing to keep to.
+  const budget = new SpendingBudget(prepared.costsMoney ? request.maxCostUsd! : Infinity);
 
   const runOne = async (id: string) => {
     const { source, record, usd } = images.find((image) => image.source.id === id)!;
-    const expectedUsd = usd ?? 0;
-    if (prepared.costsMoney && isOverLimit(spentUsd + committedUsd + expectedUsd, maxCostUsd)) {
-      throw new Error(
-        `Not made: ${formatCost(spentUsd)} is spent, and this picture would go past the limit of ${formatCost(maxCostUsd)}.`,
-      );
-    }
-    committedUsd += expectedUsd;
+    let requestIsUnderWay = false;
+    // Also before the first request, so that a picture that does not fit costs no work, and
+    // so that the free test model keeps to the limit, too.
+    budget.reserve(id, usd ?? 0);
     let runResult;
     try {
       runResult = await runToolOnImageReporting(
@@ -486,10 +486,16 @@ const run = async (
           signal,
           onProgressStart: () => {},
           onPhase: () => {},
+          beforeOpenRouterRequest: () => {
+            budget.reserve(id, usd ?? 0);
+            requestIsUnderWay = true;
+          },
           // Not the cost in the run's result: OpenRouter also charges for an answer without a
           // picture, after which the run tries again or fails.
-          onOpenRouterResponse: ({ usage }) => {
-            if (typeof usage?.cost === "number") spentUsd += usage.cost;
+          onOpenRouterResponse: ({ usage, status }) => {
+            const costIfUnsaid = status >= 200 && status < 300 ? null : 0;
+            budget.settle(id, typeof usage?.cost === "number" ? usage.cost : costIfUnsaid);
+            requestIsUnderWay = false;
           },
         },
         {
@@ -504,7 +510,9 @@ const run = async (
         (properties) => track(GENERATE_EVENT, properties),
       );
     } finally {
-      committedUsd -= expectedUsd;
+      // A request that was sent and never answered may have been charged for.
+      if (requestIsUnderWay) budget.settle(id, null);
+      else budget.release(id);
     }
 
     let original = findBookOriginalRecord(prepared.history, record);
@@ -523,7 +531,7 @@ const run = async (
         parentId: original.id,
         incomingSlotId: id,
       })),
-      sourceSha256: source.fileSha256,
+      sourceFingerprint: source.fingerprint,
     };
     // Saved at once, so that a failure later in the run cannot lose a picture that is paid for.
     await saveNewHistoryRecord(files, result);
@@ -554,7 +562,7 @@ const run = async (
   results.sort((a, b) => bookOrder.indexOf(a.imageId) - bookOrder.indexOf(b.imageId));
   return {
     model: { id: toolModel.id, name: toolModel.name },
-    spentUsd,
+    spentUsd: budget.spentUsd,
     results,
     failures,
     analyticsEvents,

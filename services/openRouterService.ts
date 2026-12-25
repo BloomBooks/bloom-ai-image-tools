@@ -163,6 +163,12 @@ export interface EditImageOptions {
    * then falls back to drawing the prompt.
    */
   targetSlotPageLabel?: string | null;
+  /**
+   * Called right before every request that OpenRouter can charge for: the first, each one sent
+   * again after an answer without a picture, and each one to a fallback model. A throw stops
+   * the call, and becomes its error.
+   */
+  beforeRequest?: () => void;
   /** Told about every OpenRouter response this call receives (see OpenRouterResponseRecord). */
   onResponse?: (record: OpenRouterResponseRecord) => void;
 }
@@ -1033,6 +1039,7 @@ const editImageViaImagesApi = async (
         promptPreview: prompt.length > 300 ? `${prompt.slice(0, 300)}…` : prompt,
       });
 
+      options?.beforeRequest?.();
       const response = await fetch(`${OPENROUTER_BASE_URL}/images`, {
         method: "POST",
         headers: {
@@ -1396,6 +1403,7 @@ export const editImage = async (
           promptWithRoster.length > 300 ? `${promptWithRoster.slice(0, 300)}…` : promptWithRoster,
       });
 
+      options?.beforeRequest?.();
       const response = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
         method: "POST",
         headers: {

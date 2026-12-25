@@ -456,6 +456,12 @@ export interface ImageRecordData {
    * info panel's Format row. Absent when the format was never determined.
    */
   sourceMime?: string | null;
+  /**
+   * The SHA-256 of the file that this image was made from, in hexadecimal. Only on the result of
+   * a run without the window: the host puts such a result into the book later, and can then
+   * tell whether the slot still holds the picture that the result was made from.
+   */
+  sourceSha256?: string;
 }
 
 /** @deprecated Use ImageRecordData. */

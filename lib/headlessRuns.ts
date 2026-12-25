@@ -24,7 +24,7 @@ import {
   buildBatchRunEventProperties,
   GENERATE_EVENT,
 } from "./analyticsEvents";
-import { getArtStylesByCategories } from "./artStyles";
+import { ART_STYLES, getArtStylesByCategories } from "./artStyles";
 import { runBatchPool } from "./batchPool";
 import { formatCost } from "./formatters";
 import { normalizeGenerationTiming } from "./generationTiming";
@@ -99,8 +99,8 @@ export interface HeadlessParameterInfo {
   required: boolean;
   defaultValue?: string;
   options?: { value: string; description?: string }[];
-  /** True when the value is the id of an art style. */
-  isArtStyle?: boolean;
+  /** For a parameter whose value is an art style: the ids that it takes. */
+  artStyleIds?: string[];
 }
 
 export interface HeadlessToolInfo {
@@ -116,6 +116,7 @@ export interface HeadlessToolInfo {
 
 export interface HeadlessToolsReply {
   tools: HeadlessToolInfo[];
+  /** The art styles that the tools' parameters take. */
   artStyles: { id: string; name: string; description: string; categories: string[] }[];
 }
 
@@ -185,46 +186,55 @@ const isRequired = (parameter: ToolParameter) =>
   // The default art style is only what the window's picker shows first.
   !parameter.optional && (parameter.type === "art-style" || !parameter.defaultValue);
 
-const listTools = (): HeadlessToolsReply => ({
-  tools: TOOLS.filter(canRunHeadless).map((tool) => {
-    const defaultModelId = resolveToolModelId(tool);
+const listTools = async (
+  request: HeadlessRequest,
+  files: IBloomHostFiles,
+): Promise<HeadlessToolsReply> => {
+  const modelByTool = normalizeModelByTool((await loadBookState(request, files))?.modelByTool);
+  const tools = TOOLS.filter(canRunHeadless);
+  const describeParameter = (parameter: ToolParameter): HeadlessParameterInfo => ({
+    name: parameter.name,
+    label: parameter.label,
+    required: isRequired(parameter),
+    defaultValue: isRequired(parameter) ? undefined : parameter.defaultValue,
+    artStyleIds:
+      parameter.type === "art-style" ? artStylesFor(parameter).map((style) => style.id) : undefined,
+    options: parameter.options?.map((value) => ({
+      value,
+      description: parameter.optionDetails?.[value]?.description,
+    })),
+  });
+  const described = tools.map((tool) => {
+    const usualModelId = resolveToolModelId(tool, modelByTool);
     return {
       id: tool.id,
       title: tool.title,
       description: tool.description,
-      costsMoney: toolRunCallsOpenRouter(tool, defaultModelId),
+      costsMoney: toolRunCallsOpenRouter(tool, usualModelId),
       models: getToolModelOptions(tool)
         .map(({ id, name }) => ({ id, name }))
-        .sort((a, b) => Number(b.id === defaultModelId) - Number(a.id === defaultModelId)),
+        .sort((a, b) => Number(b.id === usualModelId) - Number(a.id === usualModelId)),
       parameters: tool.parameters
         // Inside a host the size is the slot's, and the window shows no control for it.
         .filter((parameter) => parameter.type !== "target-resolution")
-        .map((parameter) => ({
-          name: parameter.name,
-          label: parameter.label,
-          required: isRequired(parameter),
-          ...(isRequired(parameter) ? {} : { defaultValue: parameter.defaultValue }),
-          ...(parameter.type === "art-style" ? { isArtStyle: true } : {}),
-          ...(parameter.options
-            ? {
-                options: parameter.options.map((value) => ({
-                  value,
-                  description: parameter.optionDetails?.[value]?.description,
-                })),
-              }
-            : {}),
-        })),
+        .map(describeParameter),
     };
-  }),
-  artStyles: getArtStylesByCategories(undefined, { excludeNone: true }).map(
-    ({ id, name, description, categories }) => ({
-      id,
-      name,
-      description: description ?? "",
-      categories: categories ?? [],
-    }),
-  ),
-});
+  });
+  const usableStyleIds = new Set(
+    described.flatMap((tool) => tool.parameters.flatMap((p) => p.artStyleIds ?? [])),
+  );
+  return {
+    tools: described,
+    artStyles: ART_STYLES.filter((style) => usableStyleIds.has(style.id)).map(
+      ({ id, name, description, categories }) => ({
+        id,
+        name,
+        description: description ?? "",
+        categories: categories ?? [],
+      }),
+    ),
+  };
+};
 
 /** The tool's parameters for a run. Throws, saying what is wrong, when they cannot be used. */
 export const resolveHeadlessParams = (
@@ -256,6 +266,17 @@ export const resolveHeadlessParams = (
     }
   });
   return { ...createToolParamDefaults()[tool.id], ...given };
+};
+
+/** What the book's `.ai-image-editor/` folder holds: the history, and the person's choices. */
+const loadBookState = (request: HeadlessRequest, files: IBloomHostFiles) =>
+  createBloomHostPersistence(files, { historyImages: request.init.history ?? [] }).load();
+
+/** The SHA-256 of the file at a URL, in hexadecimal. */
+const getSha256 = async (url: string): Promise<string> => {
+  const bytes = await (await fetch(url)).arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
 };
 
 /** Everything that "estimate" and "run" work out from the request. */
@@ -290,9 +311,7 @@ const prepareRun = async (
   }
   const params = resolveHeadlessParams(tool, request.params ?? {});
 
-  const saved = await createBloomHostPersistence(files, {
-    historyImages: request.init.history ?? [],
-  }).load();
+  const saved = await loadBookState(request, files);
   const options = getToolModelOptions(tool);
   if (request.modelId && !options.some((model) => model.id === request.modelId)) {
     throw new Error(
@@ -343,6 +362,9 @@ const prepareRun = async (
   };
 };
 
+/** Whether an amount is over the limit, by more than what adding fractions of a cent can cause. */
+const isOverLimit = (usd: number, limitUsd: number) => usd > limitUsd + 1e-6;
+
 /** Why a run must not start, or null when it may. */
 const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusal | null => {
   if (request.init.playgroundMode) {
@@ -368,7 +390,7 @@ const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusa
       message: `There is no price for ${run.toolModel.name}, so its cost cannot be limited.`,
     };
   }
-  if (run.totalUsd > request.maxCostUsd) {
+  if (isOverLimit(run.totalUsd, request.maxCostUsd)) {
     return {
       reason: "over-limit",
       message: `This would cost about ${formatCost(run.totalUsd)}, which is more than the limit of ${formatCost(request.maxCostUsd)}.`,
@@ -445,8 +467,7 @@ const run = async (
   const runOne = async (id: string) => {
     const { source, record, usd } = images.find((image) => image.source.id === id)!;
     const expectedUsd = usd ?? 0;
-    // A small allowance, so that adding fractions of a cent cannot refuse the last picture.
-    if (prepared.costsMoney && spentUsd + committedUsd + expectedUsd > maxCostUsd + 1e-6) {
+    if (prepared.costsMoney && isOverLimit(spentUsd + committedUsd + expectedUsd, maxCostUsd)) {
       throw new Error(
         `Not made: ${formatCost(spentUsd)} is spent, and this picture would go past the limit of ${formatCost(maxCostUsd)}.`,
       );
@@ -472,6 +493,11 @@ const run = async (
           signal,
           onProgressStart: () => {},
           onPhase: () => {},
+          // Not the cost in the run's result: OpenRouter also charges for an answer without a
+          // picture, after which the run tries again or fails.
+          onOpenRouterResponse: ({ usage }) => {
+            if (typeof usage?.cost === "number") spentUsd += usage.cost;
+          },
         },
         {
           batch: images.length > 1,
@@ -487,23 +513,25 @@ const run = async (
     } finally {
       committedUsd -= expectedUsd;
     }
-    spentUsd += runResult.cost;
 
     let original = findBookOriginalRecord(prepared.history, record);
     if (!original) {
       original = await buildBookOriginalRecord(record);
       await saveNewHistoryRecord(files, original);
     }
-    const result = await buildToolRunRecord({
-      tool,
-      params,
-      imageData: runResult.processedImageData,
-      runResult,
-      targetImage: record,
-      references: [],
-      parentId: original.id,
-      incomingSlotId: id,
-    });
+    const result: ImageRecord = {
+      ...(await buildToolRunRecord({
+        tool,
+        params,
+        imageData: runResult.processedImageData,
+        runResult,
+        targetImage: record,
+        references: [],
+        parentId: original.id,
+        incomingSlotId: id,
+      })),
+      sourceSha256: await getSha256(record.imageData),
+    };
     // Saved at once, so that a failure later in the run cannot lose a picture that is paid for.
     await saveNewHistoryRecord(files, result);
     results.push({ imageId: id, resultId: result.id, costUsd: runResult.cost });
@@ -549,7 +577,7 @@ export const handleHeadlessRequest = async (
   setHostDeveloperToolsEnabled(Boolean(request.init.showDeveloperTools));
   switch (request.action) {
     case "tools":
-      return listTools();
+      return listTools(request, files);
     case "estimate":
       return estimate(request, files);
     case "run":

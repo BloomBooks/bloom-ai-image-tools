@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditImageOptions } from "../../services/openRouterService";
 import type { IBloomHostFiles, IBloomHostInitPayload } from "../../services/host/BloomHostBridge";
 import { TOOLS } from "../../components/tools/tools-registry";
 import type {
@@ -82,17 +83,35 @@ const estimateTotal = async (request: HeadlessRequest) =>
     makeFiles().files,
   )) as HeadlessEstimateReply)!.totalUsd!;
 
+/** What editImage does when OpenRouter answers with a picture, or only bills for the answer. */
+const bill = (options: EditImageOptions, cost: number) =>
+  options.onResponse!({
+    url: "",
+    model: "m",
+    status: 200,
+    usage: { cost },
+    imageCount: 1,
+    request: null,
+  });
+const answerWithPicture =
+  (cost: number) =>
+  (...args: unknown[]) => {
+    bill(args[4] as EditImageOptions, cost);
+    return Promise.resolve({
+      imageData: "data:image/png;base64,cmVzdWx0",
+      images: ["data:image/png;base64,cmVzdWx0"],
+      duration: 1000,
+      cost,
+      model: "m",
+    });
+  };
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", () => Promise.resolve(new Response("abc")));
   fetchKeyStatus.mockReset();
   fetchKeyStatus.mockResolvedValue({ limitRemaining: 5, accountRemainingCredits: 3 });
   editImage.mockReset();
-  editImage.mockResolvedValue({
-    imageData: "data:image/png;base64,cmVzdWx0",
-    images: ["data:image/png;base64,cmVzdWx0"],
-    duration: 1000,
-    cost: 0.02,
-    model: "m",
-  });
+  editImage.mockImplementation(answerWithPicture(0.02));
 });
 
 describe("what can run without the window", () => {
@@ -110,9 +129,12 @@ describe("what can run without the window", () => {
     expect(ids).not.toContain("generate_image");
     expect(reply.artStyles.map((style) => style.id)).toContain(kPrintStyle);
     expect(
-      reply.tools.find((tool) => tool.id === "change_style")!.parameters.find((p) => p.isArtStyle)!
-        .required,
+      reply.tools
+        .find((tool) => tool.id === "change_style")!
+        .parameters.find((p) => p.artStyleIds?.includes(kPrintStyle))!.required,
     ).toBe(true);
+    // Change Style does not take this one, and no other tool here takes a style.
+    expect(reply.artStyles.map((style) => style.id)).not.toContain("coloring-book-page");
   });
 
   it("offers the free test model only when the host shows developer tools", async () => {
@@ -217,6 +239,11 @@ describe("estimate", () => {
       files,
     )) as HeadlessEstimateReply;
     expect(reply.model.id).toBe(chosen);
+    const again = (await handleHeadlessRequest(
+      { init: makeInit(), action: "tools" },
+      files,
+    )) as HeadlessToolsReply;
+    expect(again.tools.find((tool) => tool.id === "change_style")!.models[0].id).toBe(chosen);
   });
 });
 
@@ -240,6 +267,8 @@ describe("run", () => {
       toolId: "change_style",
       incomingSlotId: imageId,
       sourceStyleId: kPrintStyle,
+      // Of "abc", which is what the stand-in for fetch answers.
+      sourceSha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
       credits,
     });
     const original = JSON.parse(store.get(`history/${sidecar.parentId}.json`)!);
@@ -291,15 +320,9 @@ describe("run", () => {
   it("stops before the picture that would go past the limit", async () => {
     const total = await estimateTotal(styleRequest());
     // Each picture costs the whole limit, though the estimate said that all three fit.
-    editImage.mockImplementation(async () => {
+    editImage.mockImplementation(async (...args) => {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      return {
-        imageData: "data:image/png;base64,cmVzdWx0",
-        images: ["data:image/png;base64,cmVzdWx0"],
-        duration: 1,
-        cost: total,
-        model: "m",
-      };
+      return answerWithPicture(total)(...args);
     });
     const ids = Array.from({ length: 6 }, (_, i) => `p${i}:0`);
     const init = makeInit({
@@ -313,6 +336,28 @@ describe("run", () => {
     expect(reply.results).toHaveLength(4);
     expect(reply.failures).toHaveLength(2);
     expect(reply.failures[0].error).toMatch(/would go past the limit/);
+  });
+
+  it("runs a job whose estimate is exactly the limit, whatever the rounding", async () => {
+    const total = await estimateTotal(styleRequest());
+    const reply = (await handleHeadlessRequest(
+      styleRequest({ maxCostUsd: total - 1e-12 }),
+      makeFiles().files,
+    )) as HeadlessRunReply;
+    expect(reply.results).toHaveLength(3);
+  });
+
+  it("counts what was charged for an answer that held no picture", async () => {
+    editImage.mockImplementationOnce((...args) => {
+      bill(args[4] as EditImageOptions, 0.05);
+      return Promise.reject(new Error("No picture came."));
+    });
+    const reply = (await handleHeadlessRequest(
+      styleRequest(),
+      makeFiles().files,
+    )) as HeadlessRunReply;
+    expect(reply.failures).toHaveLength(1);
+    expect(reply.spentUsd).toBeCloseTo(0.05 + 2 * 0.02);
   });
 
   it("keeps the pictures that worked when another one fails", async () => {

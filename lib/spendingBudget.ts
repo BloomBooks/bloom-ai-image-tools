@@ -9,13 +9,14 @@ export const isOverLimit = (usd: number, limitUsd: number) => usd > limitUsd + 1
  * which is expected to take the job past its limit.
  *
  * A price is known only from the answer. So requests that are under way together can still
- * cost more than was expected of them, and from then on each request is expected to cost as
- * much as the dearest one so far.
+ * cost more than was expected of them. From then on, each request is expected to go over its
+ * estimate in the same proportion as the worst one so far.
  */
 export class SpendingBudget {
   private readonly limitUsd: number;
-  private readonly reservedUsdByJob = new Map<string, number>();
-  private dearestUsd = 0;
+  /** For each picture whose request is reserved: its estimate, and what we set aside for it. */
+  private readonly reservedByJob = new Map<string, { estimateUsd: number; usd: number }>();
+  private worstOverrun = 1;
   private spent = 0;
 
   constructor(limitUsd: number) {
@@ -28,27 +29,30 @@ export class SpendingBudget {
   }
 
   /** Make room for the next request for one picture, or throw when it does not fit. */
-  reserve(id: string, expectedUsd: number) {
-    this.reservedUsdByJob.delete(id);
-    const nextUsd = Math.max(expectedUsd, this.dearestUsd);
-    const reservedUsd = [...this.reservedUsdByJob.values()].reduce((sum, usd) => sum + usd, 0);
-    if (isOverLimit(this.spent + reservedUsd + nextUsd, this.limitUsd)) {
+  reserve(id: string, estimateUsd: number) {
+    this.reservedByJob.delete(id);
+    const usd = estimateUsd * this.worstOverrun;
+    const reservedUsd = [...this.reservedByJob.values()].reduce((sum, r) => sum + r.usd, 0);
+    if (isOverLimit(this.spent + reservedUsd + usd, this.limitUsd)) {
       throw new Error(
         `Not made: ${formatCost(this.spent)} is spent, and another request could go past the limit of ${formatCost(this.limitUsd)}.`,
       );
     }
-    this.reservedUsdByJob.set(id, nextUsd);
+    this.reservedByJob.set(id, { estimateUsd, usd });
   }
 
   /** The reserved request is answered. `costUsd` is null when the answer does not say it. */
   settle(id: string, costUsd: number | null) {
-    this.spent += costUsd ?? this.reservedUsdByJob.get(id) ?? 0;
-    this.dearestUsd = Math.max(this.dearestUsd, costUsd ?? 0);
-    this.reservedUsdByJob.delete(id);
+    const reserved = this.reservedByJob.get(id);
+    this.reservedByJob.delete(id);
+    this.spent += costUsd ?? reserved?.usd ?? 0;
+    if (costUsd && reserved?.estimateUsd) {
+      this.worstOverrun = Math.max(this.worstOverrun, costUsd / reserved.estimateUsd);
+    }
   }
 
   /** Give back what was reserved for a request that was never sent. */
   release(id: string) {
-    this.reservedUsdByJob.delete(id);
+    this.reservedByJob.delete(id);
   }
 }

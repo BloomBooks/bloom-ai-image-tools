@@ -18,11 +18,21 @@ describe("SpendingBudget", () => {
     expect(() => budget.reserve("a", 0.1)).not.toThrow();
   });
 
-  it("expects each request to cost as much as the dearest so far", () => {
+  it("expects more of each request after one that cost more than its estimate", () => {
     const budget = new SpendingBudget(0.3);
     budget.reserve("a", 0.05);
     budget.settle("a", 0.2);
-    expect(() => budget.reserve("b", 0.05)).toThrow(/limit/);
+    expect(() => budget.reserve("b", 0.03)).toThrow(/limit/);
+    expect(() => budget.reserve("c", 0.02)).not.toThrow();
+  });
+
+  it("makes all of a job whose pictures cost what was estimated, dear and cheap ones", () => {
+    const budget = new SpendingBudget(0.18);
+    ["a", "b", "c", "d"].forEach((id) => {
+      budget.reserve(id, 0.04);
+      budget.settle(id, 0.04);
+    });
+    expect(() => budget.reserve("e", 0.02)).not.toThrow();
   });
 
   it("counts the expected price when it never heard the real one", () => {

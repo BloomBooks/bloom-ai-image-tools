@@ -14,3 +14,10 @@ export const sniffImageType = (bytes: Uint8Array): ImageFileType => {
   if (startsWith(bytes, ascii("BM"))) return "bmp";
   return "unknown";
 };
+
+/** The same, of a data URL in base64, 16 characters of which hold those 12 bytes. */
+export const sniffDataUrlType = (dataUrl: string): ImageFileType => {
+  const start = dataUrl.indexOf(",") + 1;
+  const bytes = atob(dataUrl.slice(start, start + 16));
+  return sniffImageType(Uint8Array.from(bytes, (char) => char.charCodeAt(0)));
+};

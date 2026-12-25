@@ -489,6 +489,15 @@ export const createAntigravityProvider = ({
 
   const signIn: SetupWork = async (signal) => {
     const program = requireProgram();
+    if (platform !== "win32") {
+      // `agy login` asks which plan to use, and this knows no way to open a terminal for that
+      // here. So the person runs it, and "Try again" then finds the sign-in.
+      if (await readAccount(signal)) return;
+      throw new ProviderError(
+        "failed",
+        "On this computer, sign in from a terminal: run `agy login`, then try again here.",
+      );
+    }
     const window = signInWindow({
       file: process.execPath,
       args: [path.join(scriptsFolder, "signInWindow.mjs"), program.file, ...program.args, "login"],

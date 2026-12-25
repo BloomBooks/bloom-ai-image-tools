@@ -155,6 +155,20 @@ export const cropWhitespace = (imageData: string): Promise<string> => {
   });
 };
 
+/** Draws an image of any kind that the browser can show as a PNG of the same size. */
+export const redrawAsPng = async (imageData: string): Promise<string> => {
+  const img = new Image();
+  img.src = imageData;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Failed to get canvas context");
+  ctx.drawImage(img, 0, 0);
+  return canvas.toDataURL("image/png");
+};
+
 /**
  * Resizes an image to fit within maxSize (preserving aspect ratio).
  * The larger dimension will be scaled to maxSize.

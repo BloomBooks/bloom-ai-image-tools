@@ -3,7 +3,13 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { chooseTextModel, explainFailure, parseUsage, RunTranscript } from "../antigravity";
+import {
+  chooseTextModel,
+  createAntigravityProvider,
+  explainFailure,
+  parseUsage,
+  RunTranscript,
+} from "../antigravity";
 import { redact } from "../processes";
 
 const toolStep = (index: number, info: object, state = "DONE") =>
@@ -187,3 +193,24 @@ describe("oneImageHook.mjs", () => {
     expect(ask({ name: "generate_image", args: {} }).decision).toBe("deny");
   });
 });
+
+it("signs in from a terminal where it can open no window, and finds that sign-in", async () => {
+  const computer = mkdtempSync(path.join(tmpdir(), "plan-stand-ins-"));
+  const provider = createAntigravityProvider({
+    locate: () => ({
+      file: process.execPath,
+      args: [path.resolve("tests/plan-stand-ins/agy.mjs"), computer],
+    }),
+    scriptsFolder: path.resolve("vite-plugins/subscriptions"),
+    platform: "linux",
+  });
+  const signIn = () => provider.signIn(new AbortController().signal, () => {});
+  try {
+    await expect(signIn()).rejects.toThrow(/agy login/);
+    writeFileSync(path.join(computer, "signed-in"), "");
+    await expect(signIn()).resolves.toBeUndefined();
+  } finally {
+    provider.dispose();
+    rmSync(computer, { recursive: true, force: true });
+  }
+}, 20_000);

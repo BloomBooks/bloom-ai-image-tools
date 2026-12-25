@@ -548,6 +548,29 @@ test("without a host for plans, the settings hold only OpenRouter", async ({ pag
   await expect(page.getByTestId("plan-in-use")).toHaveCount(0);
 });
 
+test("a picture of a kind that a plan does not take is sent as a PNG", async ({ page }) => {
+  test.setTimeout(60_000);
+  await startWith(page, ["installed-codex", "codex-plan"]);
+  await openSettings(page);
+  await expectState(page, "chatgpt", "ready");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
+  const error = await page.evaluate(
+    async (dataUrl) =>
+      (
+        await window.__bloomModelEvalRun!({
+          toolId: "custom",
+          params: { prompt: "brighter" },
+          targetImage: { dataUrl },
+          modelId: "subscription/chatgpt",
+        })
+      ).error,
+    `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`,
+  );
+  expect(error).toBeNull();
+  expect(calls("codex-calls.jsonl")).toHaveLength(1);
+  expect(calls("codex-calls.jsonl")[0]).toContain("input-1.png");
+});
+
 test("the welcome explains OpenRouter with or without plans, and plans only where there are any", async ({
   page,
 }) => {

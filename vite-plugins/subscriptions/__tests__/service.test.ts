@@ -197,8 +197,8 @@ describe("ChatGPT", { timeout: 30_000 }, () => {
     );
     await waitFor("chatgpt", "ready");
     expect(statusOf("chatgpt").usage).toEqual([
-      { usedPercent: 28, periodMinutes: 300, resetsAt: 1798300000000 },
-      { usedPercent: 9, periodMinutes: 10080, resetsAt: 1798600000000 },
+      { usedPercent: 28, periodMinutes: 300, resetsAt: 4102300000000 },
+      { usedPercent: 9, periodMinutes: 10080, resetsAt: 4102600000000 },
     ]);
   });
 
@@ -323,7 +323,7 @@ describe("ChatGPT", { timeout: 30_000 }, () => {
     put("codex-behavior.json", '{"image":"limit"}');
     expect(await failureOf({ providerId: "chatgpt" })).toMatchObject({
       code: "limit-reached",
-      resetsAt: 1798600000000,
+      resetsAt: 4102600000000,
     });
     put("codex-behavior.json", '{"image":"no-image"}');
     expect(await failureOf({ providerId: "chatgpt" })).toMatchObject({

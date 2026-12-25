@@ -22,7 +22,8 @@ import { getSubscriptionModel, type SubscriptionModelInfo } from "./subscription
 import { resolveToolQuality, resolveToolReasoningLevel } from "./modelsCatalog";
 import { removeBackgroundFromImage } from "./backgroundRemoval";
 import { applyPostProcessingPipeline } from "./postProcessing";
-import { shrinkReferenceImage } from "./imageProcessing";
+import { redrawAsPng, shrinkReferenceImage } from "./imageProcessing";
+import { sniffDataUrlType } from "./imageSignature";
 import {
   AUTO_ASPECT_RATIO,
   getAspectRatioPromptHint,
@@ -511,6 +512,10 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
   };
 }
 
+/** A plan takes PNG, JPEG and WebP, and the editor opens whatever the browser can show. */
+const toPlanImage = async (dataUrl: string): Promise<string> =>
+  ["png", "jpeg", "webp"].includes(sniffDataUrlType(dataUrl)) ? dataUrl : redrawAsPng(dataUrl);
+
 /** One request to the person's own plan. Nothing here asks again after a failure. */
 const makeImageWithSubscription = async (
   host: ISubscriptionHost | null | undefined,
@@ -540,7 +545,7 @@ const makeImageWithSubscription = async (
     {
       providerId,
       prompt: request.prompt,
-      images: request.images,
+      images: await Promise.all(request.images.map(toPlanImage)),
       aspectRatio: request.aspectRatio,
     },
     { signal: request.signal },

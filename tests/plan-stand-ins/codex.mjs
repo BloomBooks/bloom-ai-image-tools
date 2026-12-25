@@ -35,17 +35,18 @@ const answers = {
         : null,
     };
   },
+  // The limits reset in the year 2100, because the app passes over one that has reset already.
   "account/rateLimits/read": () => ({
     rateLimits: {
       primary: {
         usedPercent: Number(read("codex-used-percent") ?? 28),
         windowDurationMins: 300,
-        resetsAt: 1798300000,
+        resetsAt: 4102300000,
       },
       secondary: {
         usedPercent: JSON.parse(read("codex-behavior.json") ?? "{}").image === "limit" ? 100 : 9,
         windowDurationMins: 10080,
-        resetsAt: 1798600000,
+        resetsAt: 4102600000,
       },
     },
   }),

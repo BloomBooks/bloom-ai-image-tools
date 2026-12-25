@@ -457,8 +457,8 @@ export interface ImageRecordData {
    */
   sourceMime?: string | null;
   /**
-   * The SHA-256 of the file that this image was made from, in hexadecimal. Only on the result of
-   * a run without the window: the host puts such a result into the book later, and can then
+   * The SHA-256 of the host's file that this image was made from, as the host gave it
+   * (IBloomHostBookImage.fileSha256). Only on the result of a run without the window: the host puts such a result into the book later, and can then
    * tell whether the slot still holds the picture that the result was made from.
    */
   sourceSha256?: string;

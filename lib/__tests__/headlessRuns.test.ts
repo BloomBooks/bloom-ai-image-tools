@@ -45,6 +45,7 @@ const makeInit = (overrides: Partial<IBloomHostInitPayload> = {}): IBloomHostIni
       src: `http://localhost/${id}.png`,
       pageLabel: id,
       credits,
+      fileSha256: `hash of ${id}`,
     })),
     references: [],
     httpBase: "http://localhost/api",
@@ -107,7 +108,6 @@ const answerWithPicture =
   };
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", () => Promise.resolve(new Response("abc")));
   fetchKeyStatus.mockReset();
   fetchKeyStatus.mockResolvedValue({ limitRemaining: 5, accountRemainingCredits: 3 });
   editImage.mockReset();
@@ -267,8 +267,7 @@ describe("run", () => {
       toolId: "change_style",
       incomingSlotId: imageId,
       sourceStyleId: kPrintStyle,
-      // Of "abc", which is what the stand-in for fetch answers.
-      sourceSha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      sourceSha256: `hash of ${imageId}`,
       credits,
     });
     const original = JSON.parse(store.get(`history/${sidecar.parentId}.json`)!);

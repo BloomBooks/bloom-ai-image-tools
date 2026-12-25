@@ -272,13 +272,6 @@ export const resolveHeadlessParams = (
 const loadBookState = (request: HeadlessRequest, files: IBloomHostFiles) =>
   createBloomHostPersistence(files, { historyImages: request.init.history ?? [] }).load();
 
-/** The SHA-256 of the file at a URL, in hexadecimal. */
-const getSha256 = async (url: string): Promise<string> => {
-  const bytes = await (await fetch(url)).arrayBuffer();
-  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
-};
-
 /** Everything that "estimate" and "run" work out from the request. */
 interface PreparedRun {
   tool: ToolDefinition;
@@ -530,7 +523,7 @@ const run = async (
         parentId: original.id,
         incomingSlotId: id,
       })),
-      sourceSha256: await getSha256(record.imageData),
+      sourceSha256: source.fileSha256,
     };
     // Saved at once, so that a failure later in the run cannot lose a picture that is paid for.
     await saveNewHistoryRecord(files, result);

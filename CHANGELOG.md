@@ -12,8 +12,10 @@
   that it has no engine for does not run, and says so. Before any choice, it is OpenRouter when
   there is a key, and otherwise a plan that is ready. A plan's card names the account that is
   signed in, and the header shows what is left of the plan's limits, where the provider reports
-  them. The choice is kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a host; it runs the programs on
-  the developer's computer, and `BLOOM_AI_PLANS=off` turns that off. Without a `subscriptionHost`,
+  them. Each card also says what is good about its connection and what the catch is. The choice is
+  kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a
+  host; it runs the programs on the developer's computer, and `BLOOM_AI_PLANS=off` turns that off.
+  An edit on a plan keeps its picture's shape. Without a `subscriptionHost`,
   nothing changes. New localization IDs: those that start with `AiImageEditor.Plan.` or
   `AiImageEditor.Connection.`, `AiImageEditor.Welcome.Plans`, and the descriptions of the two new
   models.
@@ -24,6 +26,16 @@
   new label has a new localization ID, `AiImageEditor.Credits.OpenRouterCredits`, so that no
   translation of the old label is shown for it. The editor no longer asks for
   `AiImageEditor.Credits.Label`.
+
+- The limit on an OpenRouter key and the credits of the whole account are shown apart
+
+  Before this change, the header showed the key's limit when it had one and otherwise the account's
+  credits, without saying which. Its bar now follows the one with the least money left, and its
+  tooltip names both. OpenRouter lets only some keys read the account's credits; for the others only
+  the key's limit is shown. New localization IDs: `AiImageEditor.Credits.AmountLeftOfAmount`,
+  `KeyLimit`, `KeyLimitDaily`, `KeyLimitWeekly`, `KeyLimitMonthly`, `NoKeyLimit` and `WholeAccount`.
+  No longer used: `AccountCreditsUsed`, `AmountLeft`, `AmountOfAmount`, `AmountTotal` and
+  `AmountUsed`.
 
 - A host can run the tools without showing the editor
 

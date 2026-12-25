@@ -246,10 +246,13 @@ describe("runToolOnImage on a plan", () => {
     expect(sent().prompt).toMatch(/1\. the image to edit\n2\. a reference image, showing "Maria"/);
   });
 
-  it("lets Google keep the shape of the picture that it edits", async () => {
-    await run("custom", GOOGLE, { params: { prompt: "brighter" } });
-    expect(sent().aspectRatio).toBeUndefined();
-  });
+  it.each([GOOGLE, CHATGPT])(
+    "lets %s keep the shape of the picture that it edits",
+    async (model) => {
+      await run("custom", model, { params: { prompt: "brighter" } });
+      expect(sent().aspectRatio).toBeUndefined();
+    },
+  );
 
   it("asks for no size when it improves a picture", async () => {
     await run("improve_quality", CHATGPT, {

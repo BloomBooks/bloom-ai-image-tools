@@ -5,13 +5,9 @@ import { useL10n } from "../lib/localization";
 import { hasReset, percentLeft } from "../lib/planLimits";
 import type { SubscriptionStatus, SubscriptionUsageLimit } from "../lib/subscriptionHost";
 import type { SubscriptionSetup } from "../lib/useSubscriptionStatuses";
+import { LeftBar } from "./LeftBar";
 import { describeSubscriptionError, FoldedDetails } from "./describeSubscriptionError";
-import {
-  describeAccount,
-  describeGoogleQuota,
-  describeLimitLeft,
-  describeLimitName,
-} from "./planLimitText";
+import { describeAccount, describeLimitLeft, describeLimitName } from "./planLimitText";
 
 const CODEX_INSTRUCTIONS_URL = "https://developers.openai.com/codex/cli";
 const ANTIGRAVITY_INSTRUCTIONS_URL = "https://antigravity.google/docs/getting-started?tab=cli";
@@ -29,26 +25,12 @@ const primaryButtonStyles = {
 const UsageLimit: React.FC<{ limit: SubscriptionUsageLimit }> = ({ limit }) => {
   const l10n = useL10n();
   const now = Date.now();
-  const name = describeLimitName(l10n, limit);
   return (
-    <Box sx={{ maxWidth: 420 }}>
-      <Stack direction="row" justifyContent="space-between" spacing={2}>
-        <Typography variant="caption" sx={{ color: theme.colors.textSecondary }}>
-          {name}
-        </Typography>
-        <Typography variant="caption" sx={{ color: theme.colors.textSecondary }}>
-          {describeLimitLeft(l10n, limit, now)}
-        </Typography>
-      </Stack>
-      {!hasReset(limit, now) && (
-        <LinearProgress
-          variant="determinate"
-          value={percentLeft(limit)}
-          aria-label={name}
-          sx={{ borderRadius: 999, height: 6 }}
-        />
-      )}
-    </Box>
+    <LeftBar
+      name={describeLimitName(l10n, limit)}
+      left={describeLimitLeft(l10n, limit, now)}
+      percentLeft={hasReset(limit, now) ? null : percentLeft(limit)}
+    />
   );
 };
 
@@ -138,7 +120,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
       ...children,
     );
 
-  const accountLines = describeAccount(l10n, status.account);
+  const accountLines = describeAccount(l10n, status);
   const signedInAs = accountLines.length > 0 && (
     <Box data-testid={`plan-${providerId}-account`} sx={{ overflowWrap: "anywhere" }}>
       {accountLines.map((line) => (
@@ -294,18 +276,6 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
             {status.usage?.map((limit, index) => (
               <UsageLimit key={index} limit={limit} />
             ))}
-            {isGoogle && Boolean(status.usage?.length) && paragraph(describeGoogleQuota(l10n))}
-            {paragraph(
-              isGoogle
-                ? l10n(
-                    "AiImageEditor.Plan.Google.Ready",
-                    "A batch makes one image at a time and stops at the first problem.",
-                  )
-                : l10n(
-                    "AiImageEditor.Plan.ChatGpt.Ready",
-                    "Images count toward the same limits as your other use of Codex.",
-                  ),
-            )}
           </>
         );
 

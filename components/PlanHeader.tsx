@@ -6,12 +6,7 @@ import type { SubscriptionStatus } from "../lib/subscriptionHost";
 import { theme } from "../themes";
 import { CreditsMeter, showCreditsMeterDetails } from "./CreditsMeter";
 import { PLAN_NAMES } from "./describeSubscriptionError";
-import {
-  describeAccount,
-  describeGoogleQuota,
-  describeLimitLeft,
-  describeLimitName,
-} from "./planLimitText";
+import { describeAccount, describeLimitLeft, describeLimitName } from "./planLimitText";
 
 /** Below this much left, the meter takes the color of a warning. */
 const LOW_PERCENT = 10;
@@ -51,7 +46,7 @@ export interface PlanHeaderProps {
  */
 export const PlanHeader: React.FC<PlanHeaderProps> = ({ status, onOpenSettings, onLimitReset }) => {
   const l10n = useL10n();
-  const { providerId, state, usage, account } = status;
+  const { providerId, state, usage } = status;
   const now = useNowUntilReset(usage, onLimitReset);
   const plan = PLAN_NAMES[providerId];
   const isReady = state === "ready";
@@ -88,8 +83,7 @@ export const PlanHeader: React.FC<PlanHeaderProps> = ({ status, onOpenSettings, 
     ...(usage ?? []).map(
       (limit) => `${describeLimitName(l10n, limit)}: ${describeLimitLeft(l10n, limit, now)}`,
     ),
-    ...(providerId === "google" ? [describeGoogleQuota(l10n)] : []),
-    ...describeAccount(l10n, account),
+    ...describeAccount(l10n, status),
   ];
 
   return (

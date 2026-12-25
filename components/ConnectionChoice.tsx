@@ -1,5 +1,7 @@
 import React from "react";
 import { Box, Chip, FormControlLabel, Radio, RadioGroup, Stack, Typography } from "@mui/material";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import openRouterIcon from "../assets/openrouter.svg";
 import {
   CONNECTION_IDS,
@@ -11,13 +13,32 @@ import { useL10n } from "../lib/localization";
 import type { SubscriptionSetup } from "../lib/useSubscriptionStatuses";
 import { theme } from "../themes";
 import { PLAN_NAMES } from "./describeSubscriptionError";
+import { LeftBar, type LeftBarProps } from "./LeftBar";
 import { PlanDetails } from "./SubscriptionPlans";
+
+/** Amber: the catch is worth knowing, but nothing is wrong. */
+const CATCH_COLOR = "#fbbf24";
+
+const NoteLine: React.FC<{ icon: React.ReactElement; text: string }> = ({ icon, text }) => (
+  <Stack direction="row" spacing={1}>
+    {icon}
+    <Typography
+      variant="body2"
+      fontWeight={600}
+      sx={{ color: theme.colors.textPrimary, maxWidth: "68ch" }}
+    >
+      {text}
+    </Typography>
+  </Stack>
+);
 
 export interface ConnectionChoiceProps {
   setup: SubscriptionSetup;
   /** The connection in use; null when there is none yet. */
   connection: ConnectionId | null;
   facts: ConnectionFacts;
+  /** What is left of the key's limit and of the account's credits; empty without a key. */
+  openRouterCredits: LeftBarProps[];
   onChoose: (connection: ConnectionId) => void;
   /** An image is being made, so the connection must stay as it is. */
   isBusy: boolean;
@@ -30,9 +51,51 @@ export interface ConnectionChoiceProps {
  */
 export const ConnectionChoice: React.FC<
   ConnectionChoiceProps & { openRouter: React.ReactNode }
-> = ({ setup, connection, facts, onChoose, isBusy, onOpenExternalUrl, openRouter }) => {
+> = ({
+  setup,
+  connection,
+  facts,
+  openRouterCredits,
+  onChoose,
+  isBusy,
+  onOpenExternalUrl,
+  openRouter,
+}) => {
   const l10n = useL10n();
   const introductionId = React.useId();
+  /** The good side and the catch of each, so that people can compare before setting one up. */
+  const notes: Record<ConnectionId, { good: string; catch: string }> = {
+    chatgpt: {
+      good: l10n(
+        "AiImageEditor.Connection.ChatGpt.Good",
+        "If you already pay for ChatGPT, this makes images at no extra cost.",
+      ),
+      catch: l10n(
+        "AiImageEditor.Connection.ChatGpt.Catch",
+        "It does not use OpenAI's newest and best image models. You cannot choose the image size, or make GIFs.",
+      ),
+    },
+    google: {
+      good: l10n(
+        "AiImageEditor.Connection.Google.Good",
+        "This is a good way to try out the tools at no extra cost.",
+      ),
+      catch: l10n(
+        "AiImageEditor.Connection.Google.Catch",
+        "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools are not available.",
+      ),
+    },
+    openrouter: {
+      good: l10n(
+        "AiImageEditor.Connection.OpenRouter.Good",
+        "This lets you use the newest and best image models from both OpenAI and Google, with every tool.",
+      ),
+      catch: l10n(
+        "AiImageEditor.Connection.OpenRouter.Catch",
+        "You pay for each image, usually 1 to 4 US cents.",
+      ),
+    },
+  };
   // A provider that this host does not support has no status, and so no card.
   const listed = CONNECTION_IDS.filter(
     (id) => id === "openrouter" || setup.statuses?.some((status) => status.providerId === id),
@@ -113,6 +176,16 @@ export const ConnectionChoice: React.FC<
               </Stack>
               {/* In line with the label, past the radio button. */}
               <Box sx={{ pl: 3.5, pt: 1 }}>
+                <Stack spacing={0.75} sx={{ mb: 1.5 }}>
+                  <NoteLine
+                    icon={<CheckCircleIcon fontSize="small" sx={{ color: theme.colors.success }} />}
+                    text={notes[id].good}
+                  />
+                  <NoteLine
+                    icon={<WarningAmberIcon fontSize="small" sx={{ color: CATCH_COLOR }} />}
+                    text={notes[id].catch}
+                  />
+                </Stack>
                 {status ? (
                   <PlanDetails
                     status={status}
@@ -120,7 +193,12 @@ export const ConnectionChoice: React.FC<
                     onOpenExternalUrl={onOpenExternalUrl}
                   />
                 ) : (
-                  openRouter
+                  <Stack spacing={1.5}>
+                    {openRouterCredits.map((limit) => (
+                      <LeftBar key={limit.name} {...limit} />
+                    ))}
+                    {openRouter}
+                  </Stack>
                 )}
               </Box>
             </Box>

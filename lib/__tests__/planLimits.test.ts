@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeLimitLeft } from "../../components/planLimitText";
+import { describeAccount, describeLimitLeft } from "../../components/planLimitText";
 import { findNextReset, findTightestLimit, percentLeft } from "../planLimits";
 
 const NOW = 1_000_000;
@@ -42,4 +42,17 @@ it("never gives the old figure of a limit that has reset, and says when a used-u
   expect(describeLimitLeft(l10n, week, NOW)).toMatch(/^30% left, resets /);
   expect(describeLimitLeft(l10n, week, NOW + 1000)).not.toMatch(/30%/);
   expect(describeLimitLeft(l10n, { ...week, usedPercent: 100 }, NOW)).toMatch(/^Used up until /);
+});
+
+describe("describeAccount", () => {
+  const account = { email: "name@example.com" };
+  const isCalledStarter = (status: Parameters<typeof describeAccount>[1]) =>
+    describeAccount(l10n, { account, ...status }).some((line) => line.includes("Starter quota"));
+
+  it("tells Google's starter quota by its having only a weekly limit", () => {
+    expect(isCalledStarter({ providerId: "google", usage: [week] })).toBe(true);
+    expect(isCalledStarter({ providerId: "google", usage: [fiveHours, week] })).toBe(false);
+    expect(isCalledStarter({ providerId: "google", usage: [] })).toBe(false);
+    expect(isCalledStarter({ providerId: "chatgpt", usage: [week] })).toBe(false);
+  });
 });

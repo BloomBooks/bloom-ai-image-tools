@@ -239,12 +239,19 @@ const playOpenRouter = async (context: BrowserContext) => {
   const asked: string[] = [];
   await context.route("https://openrouter.ai/**", (route) => {
     asked.push(route.request().url());
+    const isAccount = route.request().url().endsWith("/credits");
     return route.fulfill({
-      json: { data: { label: "k", limit: 5, limit_remaining: 3, usage: 2 } },
+      json: {
+        data: isAccount
+          ? { total_credits: 20, total_usage: 15 }
+          : { label: "k", limit: 5, limit_remaining: 3, usage: 2 },
+      },
     });
   });
   return asked;
 };
+/** Of what OpenRouter was asked, all but the looks at the credits, which are free. */
+const askedForWork = (asked: string[]) => asked.filter((url) => !/\/(key|credits)$/.test(url));
 const provideOpenRouterKey = async (page: Page) => {
   const input = page.getByTestId("openrouter-api-key-input").locator("input");
   await input.fill("sk-or-stand-in");
@@ -306,7 +313,17 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expect(improveQuality.getByTestId("connection-problem")).toBeVisible();
   await expect(improveQuality.getByRole("button", { name: "Go", exact: true })).toHaveCount(0);
   await shot(page, "14-no-engine-on-google");
+  // With the settings closed, not even the credits are looked at.
+  expect(askedOpenRouter).toEqual([]);
   await improveQuality.getByRole("button", { name: "Open settings" }).click();
+  // The settings show the credits though a plan is in use.
+  const openRouterCard = connectionCard(page, "openrouter");
+  const keyBar = openRouterCard.getByRole("progressbar", { name: "This key's limit" });
+  const accountBar = openRouterCard.getByRole("progressbar", { name: /whole OpenRouter account/ });
+  await expect(keyBar).toHaveAttribute("aria-valuenow", "60");
+  await expect(accountBar).toHaveAttribute("aria-valuenow", "25");
+  await connectionCard(page, "openrouter").scrollIntoViewIfNeeded();
+  await shot(page, "22-credits-in-settings");
   await radio(page, "chatgpt").check();
   await shot(page, "15-chatgpt-chosen");
   await closeSettings(page);
@@ -314,6 +331,8 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your ChatGPT plan");
 
   // The choice is there after a reload, and still nothing has gone to OpenRouter.
+  expect(askedForWork(askedOpenRouter)).toEqual([]);
+  askedOpenRouter.length = 0;
   await page.waitForTimeout(3000); // The editor saves its state after a pause.
   await page.reload();
   await expect(page.getByTestId("plan-in-use")).toContainText("Using your ChatGPT plan");
@@ -364,7 +383,7 @@ test("a chosen plan that stops being ready stops the tools, and nothing takes it
   await page.getByText("Create an Image", { exact: true }).click();
   await expect(page.getByTestId("connection-problem")).toBeVisible();
   await shot(page, "16-chosen-plan-not-ready");
-  expect(askedOpenRouter).toEqual([]);
+  expect(askedForWork(askedOpenRouter)).toEqual([]);
   expect(calls("agy-calls.jsonl")).toHaveLength(0);
   expect(calls("codex-calls.jsonl")).toHaveLength(0);
 });
@@ -434,7 +453,6 @@ test("the header shows what is left of the plan in use, and reads it again after
   await closeSettings(page);
   await expect(header).toContainText("Antigravity quota: 80% left");
   await header.hover();
-  await expect(tooltip).toContainText("Google does not say how many images");
   await shot(page, "20-header-google");
 });
 

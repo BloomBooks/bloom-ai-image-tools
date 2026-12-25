@@ -38,26 +38,33 @@ export const describeLimitLeft = (
     : l10n("AiImageEditor.Plan.Left", "{0}% left", String(left));
 };
 
+const WEEK_IN_MINUTES = 7 * 24 * 60;
+
+/**
+ * Google's program does not name the plan. Its manual says that only the starter quota, which
+ * free and AI Plus accounts get, has a weekly limit and no shorter one.
+ */
+const isStarterQuota = ({ providerId, usage }: Partial<SubscriptionStatus>): boolean =>
+  providerId === "google" &&
+  Boolean(usage?.length) &&
+  usage!.every((limit) => limit.periodMinutes === WEEK_IN_MINUTES);
+
 /** The account that is signed in, a line for each part; empty when the provider does not say. */
-export const describeAccount = (
-  l10n: L10nFunc,
-  account: SubscriptionStatus["account"],
-): string[] => {
-  const { email, plan, workspaceName } = account ?? {};
+export const describeAccount = (l10n: L10nFunc, status: Partial<SubscriptionStatus>): string[] => {
+  const { email, plan, workspaceName } = status.account ?? {};
   if (!email) return [];
   return [
     plan
       ? l10n("AiImageEditor.Plan.SignedInAsWithPlan", "Signed in as {0}, {1} plan", email, plan)
-      : l10n("AiImageEditor.Plan.SignedInAs", "Signed in as {0}", email),
+      : isStarterQuota(status)
+        ? l10n(
+            "AiImageEditor.Plan.Google.SignedInWithStarterQuota",
+            "Signed in as {0}, Starter quota (free or AI Plus)",
+            email,
+          )
+        : l10n("AiImageEditor.Plan.SignedInAs", "Signed in as {0}", email),
     ...(workspaceName
       ? [l10n("AiImageEditor.Plan.Workspace", "Workspace: {0}", workspaceName)]
       : []),
   ];
 };
-
-/** What the limits of a Google plan do not say. */
-export const describeGoogleQuota = (l10n: L10nFunc): string =>
-  l10n(
-    "AiImageEditor.Plan.Google.QuotaNote",
-    "This is Antigravity's general quota. Google does not say how many images you have left, so images can run out sooner.",
-  );

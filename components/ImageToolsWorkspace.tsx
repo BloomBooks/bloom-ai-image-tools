@@ -119,7 +119,7 @@ import {
   getToolReferenceMode,
   toolSupportsBatch,
 } from "../lib/toolHelpers";
-import { formatCreditsValue } from "../lib/formatters";
+import { describeCreditLimits, findTightestCreditLimit } from "../lib/openRouterCreditLimits";
 import {
   buildBookImageEntry,
   buildBookOriginalRecord,
@@ -565,9 +565,11 @@ function ImageToolsWorkspaceInner({
   const planInUse: SubscriptionProviderId | null = connection === "openrouter" ? null : connection;
   // Set while rendering, because the tools below read it as they render.
   useMemo(() => setPlanInUse(planInUse), [planInUse]);
-  // Everything that asks OpenRouter gets its key from here, so while a plan is in use nothing
-  // can: not a tool, not a tool's helper call for text, not the look at the credits.
+  // Everything that asks OpenRouter for work gets its key from here, so while a plan is in use
+  // nothing can: not a tool, and not a tool's helper call for text.
   const effectiveApiKey = planInUse ? "" : storedApiKey;
+  // Looking at the credits is free. The settings show them whichever connection is in use.
+  const creditsApiKey = isSettingsDialogOpen ? storedApiKey : effectiveApiKey;
 
   // A connection that the person sets up is meant to be used, so it becomes the chosen one as
   // soon as it is ready.
@@ -1366,7 +1368,7 @@ function ImageToolsWorkspaceInner({
       creditsRequestAbortControllerRef.current = null;
     }
 
-    if (!effectiveApiKey) {
+    if (!creditsApiKey) {
       setCredits(null);
       setCreditsError(null);
       setCreditsLoading(false);
@@ -1379,7 +1381,7 @@ function ImageToolsWorkspaceInner({
     setCreditsError(null);
 
     try {
-      const result = await fetchOpenRouterKeyStatus(effectiveApiKey, {
+      const result = await fetchOpenRouterKeyStatus(creditsApiKey, {
         signal: controller.signal,
       });
       setCredits(result);
@@ -1395,7 +1397,7 @@ function ImageToolsWorkspaceInner({
         setCreditsLoading(false);
       }
     }
-  }, [effectiveApiKey]);
+  }, [creditsApiKey]);
 
   useEffect(() => {
     setState((prev) => ({
@@ -3369,6 +3371,7 @@ function ImageToolsWorkspaceInner({
       qualityByTool,
       selectedArtStyleId,
       generationTiming,
+      subscriptionHost,
     };
   }, [
     effectiveApiKey,
@@ -3377,6 +3380,7 @@ function ImageToolsWorkspaceInner({
     qualityByTool,
     selectedArtStyleId,
     generationTiming,
+    subscriptionHost,
   ]);
   useEffect(() => {
     if (!canRunModelEval()) return;
@@ -4217,116 +4221,33 @@ function ImageToolsWorkspaceInner({
     });
   };
 
-  // What the gauge measures: the per-key spend limit when one is set,
-  // otherwise the account-level credit balance. A usage-only key (no per-key
-  // limit) has no denominator of its own, so without this fallback the bar
-  // would be blank.
-  const creditsGauge = (() => {
-    if (!credits) {
-      return null;
-    }
-    if (credits.limit !== null && credits.limit > 0 && credits.limitRemaining !== null) {
-      return {
-        source: "limit" as const,
-        total: credits.limit,
-        remaining: credits.limitRemaining,
-      };
-    }
-    if (
-      credits.accountTotalCredits !== null &&
-      credits.accountTotalCredits > 0 &&
-      credits.accountRemainingCredits !== null
-    ) {
-      return {
-        source: "account" as const,
-        total: credits.accountTotalCredits,
-        remaining: credits.accountRemainingCredits,
-      };
-    }
-    return null;
-  })();
-
-  const creditsPrimaryLabel = (() => {
-    if (!effectiveApiKey) {
-      return "Connect to view";
-    }
-    if (creditsLoading) {
-      return "Updating...";
-    }
-    if (creditsError) {
-      return creditsError;
-    }
-    if (credits) {
-      if (creditsGauge) {
-        return l10n(
-          "AiImageEditor.Credits.AmountLeft",
-          "{0} left",
-          formatCreditsValue(creditsGauge.remaining),
-        );
-      }
-
-      return l10n(
-        "AiImageEditor.Credits.AmountUsed",
-        "{0} used",
-        formatCreditsValue(credits.usage),
-      );
-    }
-    return "--";
-  })();
-
-  const creditsSecondaryLabel =
-    effectiveApiKey && credits && !creditsLoading && !creditsError
-      ? creditsGauge?.source === "limit"
-        ? (() => {
-            const periodUsage = Math.max(0, creditsGauge.total - creditsGauge.remaining);
-            const periodSuffix = credits.limitReset ? ` ${credits.limitReset}` : "";
-            const amounts = l10n(
-              "AiImageEditor.Credits.AmountOfAmount",
-              "{0} of {1}",
-              formatCreditsValue(periodUsage),
-              formatCreditsValue(creditsGauge.total),
-            );
-            return `${amounts} used${periodSuffix}`;
-          })()
-        : creditsGauge?.source === "account"
-          ? // "used" sits at the end in English and nowhere else; it goes beside the amount
-            // it belongs to so the sentence survives translation.
-            l10n(
-              "AiImageEditor.Credits.AccountCreditsUsed",
-              "{0} used of {1} account credits",
-              formatCreditsValue(creditsGauge.total - creditsGauge.remaining),
-              formatCreditsValue(creditsGauge.total),
-            )
-          : `${formatCreditsValue(credits.usage)} used (no limit set)`
+  const creditLimits =
+    creditsApiKey && credits && !creditsLoading && !creditsError
+      ? describeCreditLimits(l10n, credits)
       : null;
+  // The bar shows the one that will stop the person first.
+  const creditsGauge = findTightestCreditLimit(creditLimits ?? []);
 
-  const creditsTotalLabel =
-    effectiveApiKey &&
-    credits &&
-    !creditsLoading &&
-    !creditsError &&
-    creditsGauge?.source === "limit"
-      ? l10n("AiImageEditor.Credits.AmountTotal", "{0} total", formatCreditsValue(credits.usage))
-      : null;
+  /** In place of the limits, while there are none to show. */
+  const creditsStatusLabel = !creditsApiKey
+    ? "Connect to view"
+    : creditsLoading
+      ? "Updating..."
+      : (creditsError ?? "--");
 
-  const creditsTooltipLines = [
-    creditsPrimaryLabel,
-    creditsSecondaryLabel,
-    creditsTotalLabel,
-  ].filter((line): line is string => Boolean(line));
+  const creditsTooltipLines = creditLimits?.length
+    ? creditLimits.map(({ name, left }) => `${name}: ${left}`)
+    : [creditsStatusLabel];
+  const creditsTooltipLabel = creditsTooltipLines.join(". ");
 
-  const creditsTooltipLabel = creditsTooltipLines.join(". ") || creditsPrimaryLabel;
-
-  const creditsProgressFraction = creditsGauge
-    ? Math.min(1, Math.max(0, creditsGauge.remaining / creditsGauge.total))
-    : null;
+  const creditsProgressFraction = creditsGauge ? creditsGauge.percentLeft / 100 : null;
 
   const creditsProgressAriaProps: React.HTMLAttributes<HTMLElement> = creditsGauge
     ? {
         role: "progressbar",
         "aria-valuemin": 0,
-        "aria-valuemax": creditsGauge.total,
-        "aria-valuenow": creditsGauge.remaining,
+        "aria-valuemax": 100,
+        "aria-valuenow": Math.round(creditsGauge.percentLeft),
       }
     : { role: "status" };
 
@@ -4354,7 +4275,7 @@ function ImageToolsWorkspaceInner({
     !playgroundMode && !storedApiKey && !canUseSelectedModelWithoutApiKey && !planInUse;
   // A null limit means the connected key has no per-key spending cap; warn near the meter.
   const creditsKeyHasNoLimit = !!(
-    effectiveApiKey &&
+    creditsApiKey &&
     credits &&
     !creditsLoading &&
     !creditsError &&
@@ -4694,6 +4615,20 @@ function ImageToolsWorkspaceInner({
                   setup: connectionSetup,
                   connection,
                   facts: connectionFacts,
+                  openRouterCredits: !creditsApiKey
+                    ? []
+                    : creditLimits?.length
+                      ? creditLimits
+                      : [
+                          {
+                            name: l10n(
+                              "AiImageEditor.Credits.OpenRouterCredits",
+                              "OpenRouter Credits",
+                            ),
+                            left: creditsStatusLabel,
+                            percentLeft: null,
+                          },
+                        ],
                   onChoose: chooseConnection,
                   isBusy: state.isProcessing,
                 }

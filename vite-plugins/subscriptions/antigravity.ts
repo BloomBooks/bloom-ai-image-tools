@@ -5,11 +5,10 @@
  * sign-in, and one call of makeImage is one request to Google: there is no second try.
  *
  * Written from Google's documentation (https://antigravity.google/docs/cli/headless.md and
- * https://antigravity.google/docs/hooks.md). Installing, signing in and making an image from text
- * work with the real program (1.6.4, on Google's free plan). These parts have been tried only
- * against a stand-in:
+ * https://antigravity.google/docs/hooks.md). Installing, signing in, making an image from text and
+ * editing one with a reference image work with the real program (1.6.4, on Google's free plan).
+ * These parts have been tried only against a stand-in:
  *
- *  - input images: that ImagePaths reaches generate_image, and how well an edit keeps the rest
  *  - that oneImageHook.mjs refuses a second image
  *  - the words with which Google reports a used-up limit
  */

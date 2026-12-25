@@ -17,6 +17,17 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Characters.PasteToAdd": "Paste an image to add a character",
   "AiImageEditor.Connection.Busy": "You can change this when the image that is being made is done.",
   "AiImageEditor.Connection.Checking": "Checking your {0} plan…",
+  "AiImageEditor.Connection.ChatGpt.Good":
+    "If you already pay for ChatGPT, this makes images at no extra cost.",
+  "AiImageEditor.Connection.ChatGpt.Catch":
+    "It does not use OpenAI's newest and best image models. You cannot choose the image size, or make GIFs.",
+  "AiImageEditor.Connection.Google.Good":
+    "This is a good way to try out the tools at no extra cost.",
+  "AiImageEditor.Connection.Google.Catch":
+    "Google's plans do not include the high-quality, full-size images that you will probably want for a finished book. Images are only about 1000 pixels wide, and a few tools are not available.",
+  "AiImageEditor.Connection.OpenRouter.Good":
+    "This lets you use the newest and best image models from both OpenAI and Google, with every tool.",
+  "AiImageEditor.Connection.OpenRouter.Catch": "You pay for each image, usually 1 to 4 US cents.",
   "AiImageEditor.Connection.InUse": "In use",
   "AiImageEditor.Connection.Introduction":
     "Choose what the tools make images with. You can set up more than one. Only the one that you choose here is used, and you can change it whenever you like.",
@@ -25,11 +36,13 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Connection.NotReady":
     "{0} is not ready to use. Set it up, or choose another connection.",
   "AiImageEditor.Connection.OpenSettings": "Open settings",
-  "AiImageEditor.Credits.AccountCreditsUsed": "{0} used of {1} account credits",
-  "AiImageEditor.Credits.AmountLeft": "{0} left",
-  "AiImageEditor.Credits.AmountOfAmount": "{0} of {1}",
-  "AiImageEditor.Credits.AmountTotal": "{0} total",
-  "AiImageEditor.Credits.AmountUsed": "{0} used",
+  "AiImageEditor.Credits.AmountLeftOfAmount": "{0} left of {1}",
+  "AiImageEditor.Credits.KeyLimit": "This key's limit",
+  "AiImageEditor.Credits.KeyLimitDaily": "This key's daily limit",
+  "AiImageEditor.Credits.KeyLimitWeekly": "This key's weekly limit",
+  "AiImageEditor.Credits.KeyLimitMonthly": "This key's monthly limit",
+  "AiImageEditor.Credits.NoKeyLimit": "None set",
+  "AiImageEditor.Credits.WholeAccount": "Your whole OpenRouter account",
   "AiImageEditor.Credits.OpenRouterCredits": "OpenRouter Credits",
   "AiImageEditor.Error.AddReferenceImage":
     "Please add a reference image for this tool (drag from history or upload).",
@@ -75,8 +88,6 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Plan.ChatGpt.Instructions": "How to install Codex",
   "AiImageEditor.Plan.ChatGpt.NotIncluded":
     "OpenAI does not include making images in Codex on the free plan.",
-  "AiImageEditor.Plan.ChatGpt.Ready":
-    "Images count toward the same limits as your other use of Codex.",
   "AiImageEditor.Plan.ChatGpt.SignIn": "Sign in with ChatGPT",
   "AiImageEditor.Plan.ChatGpt.SignInNote":
     "Codex is installed. Making images needs a paid ChatGPT plan.",
@@ -105,13 +116,11 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
     "Google may use what you send, pictures included, to improve its products, unless you turn that off in Antigravity's own settings.",
   "AiImageEditor.Plan.Google.Instructions": "Google's own instructions",
   "AiImageEditor.Plan.Google.Quota": "Antigravity quota: {0}",
-  "AiImageEditor.Plan.Google.QuotaNote":
-    "This is Antigravity's general quota. Google does not say how many images you have left, so images can run out sooner.",
-  "AiImageEditor.Plan.Google.Ready":
-    "A batch makes one image at a time and stops at the first problem.",
   "AiImageEditor.Plan.Google.SignIn": "Sign in with Google",
   "AiImageEditor.Plan.Google.SignInNote":
     "Antigravity is installed. Sign in with the Google account whose plan you want to use.",
+  "AiImageEditor.Plan.Google.SignedInWithStarterQuota":
+    "Signed in as {0}, Starter quota (free or AI Plus)",
   "AiImageEditor.Plan.Google.SigningIn":
     "First, choose your Google account in your browser. Then go to the window named “Antigravity sign-in”, which may be behind this one. Type the number of your plan there and press Enter.",
   "AiImageEditor.Plan.Google.Terms": "Google's terms",

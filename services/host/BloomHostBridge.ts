@@ -319,7 +319,7 @@ type AnalyticsEventProperties = Record<string, string | number | boolean>;
  * capability for the host's endpoints and must not go to an analytics service.
  * performance.now, not Date.now, so a change to the computer's clock cannot skew the age.
  */
-const createAnalyticsSessionStamp = () => {
+export const createAnalyticsSessionStamp = () => {
   const sessionId = crypto.randomUUID();
   const startedAtMs = performance.now();
   return (properties?: AnalyticsEventProperties): AnalyticsEventProperties => ({
@@ -405,6 +405,77 @@ const bytesToDataUrl = (bytes: ArrayBuffer, mimeType = "image/png"): string => {
 };
 
 /**
+ * The book's `.ai-image-editor/` folder over plain HTTP, as Bloom's server offers it.
+ * `getSession` gives what the host's init message said, or empty strings before it arrives.
+ */
+export const createHttpHostFiles = (
+  getSession: () => Pick<IBloomHostInitPayload, "httpBase" | "sessionToken">,
+): IBloomHostFiles & Required<Pick<IBloomHostFiles, "getFileUrl">> => {
+  const isInitialized = () => Boolean(getSession().httpBase && getSession().sessionToken);
+  const requireInitialized = () => {
+    if (!isInitialized()) throw new Error("Bloom host bridge is not initialized.");
+  };
+
+  // Session token is passed as a query param (not a custom header) so the file
+  // requests stay "simple" and avoid a CORS preflight against Bloom's server in dev.
+  const fileUrl = (name: string) => {
+    const { httpBase, sessionToken } = getSession();
+    return `${httpBase}/file?name=${encodeURIComponent(name)}&session=${encodeURIComponent(sessionToken)}`;
+  };
+
+  return {
+    getFileUrl(name) {
+      if (!isInitialized()) {
+        return null;
+      }
+      return fileUrl(name);
+    },
+    async getFile(name) {
+      requireInitialized();
+      const response = await fetch(fileUrl(name));
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error(`Failed to read host file ${name}: ${response.status}`);
+      }
+      if (name.endsWith(".png")) {
+        const buffer = await response.arrayBuffer();
+        return bytesToDataUrl(buffer);
+      }
+      return response.text();
+    },
+    async putFile(name, data) {
+      requireInitialized();
+      const headers: Record<string, string> = {};
+      let body: string | Uint8Array<ArrayBuffer>;
+      if (name.endsWith(".png")) {
+        body = dataUrlToBytes(data);
+      } else {
+        headers["Content-Type"] = "application/json";
+        body = data;
+      }
+      const response = await fetch(fileUrl(name), { method: "POST", body, headers });
+      if (!response.ok) {
+        throw new Error(`Failed to write host file ${name}: ${response.status}`);
+      }
+    },
+    async deleteFile(name) {
+      requireInitialized();
+      const response = await fetch(fileUrl(name), { method: "DELETE" });
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`Failed to delete host file ${name}: ${response.status}`);
+      }
+    },
+    async clearAllFiles() {
+      // Best-effort: delete the well-known top-level files; history PNGs
+      // are cleaned up by bloomHostPersistence.clear() in normal operation.
+      await Promise.allSettled([this.deleteFile("state.json"), this.deleteFile("connection.json")]);
+    },
+  };
+};
+
+/**
  * The real, shipping bridge. The editor is an <iframe> inside Bloom's WebView2 and
  * talks to its parent (Bloom's edit-tab UI) over window.postMessage on the
  * "bloom-ai-image-tools" channel. File I/O is plain HTTP against `httpBase`, gated by
@@ -431,11 +502,6 @@ export const createIframeBloomHostBridge = (): IBloomHostBridge => {
   const initialized = new Promise<void>((resolve) => {
     markInitialized = resolve;
   });
-
-  // Session token is passed as a query param (not a custom header) so the file
-  // requests stay "simple" and avoid a CORS preflight against Bloom's server in dev.
-  const fileUrl = (name: string) =>
-    `${httpBase}/file?name=${encodeURIComponent(name)}&session=${encodeURIComponent(sessionToken)}`;
 
   const targetOrigin = (() => {
     if (typeof document === "undefined" || !document.referrer) {
@@ -595,60 +661,7 @@ export const createIframeBloomHostBridge = (): IBloomHostBridge => {
       await Promise.race([initialized, new Promise((resolve) => setTimeout(resolve, kInitWaitMs))]);
       return uiLanguageId || "en";
     },
-    getFileUrl(name) {
-      if (!httpBase || !sessionToken) {
-        return null;
-      }
-      return fileUrl(name);
-    },
-    async getFile(name) {
-      if (!httpBase || !sessionToken) {
-        throw new Error("Bloom host bridge is not initialized.");
-      }
-      const response = await fetch(fileUrl(name));
-      if (response.status === 404) {
-        return null;
-      }
-      if (!response.ok) {
-        throw new Error(`Failed to read host file ${name}: ${response.status}`);
-      }
-      if (name.endsWith(".png")) {
-        const buffer = await response.arrayBuffer();
-        return bytesToDataUrl(buffer);
-      }
-      return response.text();
-    },
-    async putFile(name, data) {
-      if (!httpBase || !sessionToken) {
-        throw new Error("Bloom host bridge is not initialized.");
-      }
-      const headers: Record<string, string> = {};
-      let body: string | Uint8Array<ArrayBuffer>;
-      if (name.endsWith(".png")) {
-        body = dataUrlToBytes(data);
-      } else {
-        headers["Content-Type"] = "application/json";
-        body = data;
-      }
-      const response = await fetch(fileUrl(name), { method: "POST", body, headers });
-      if (!response.ok) {
-        throw new Error(`Failed to write host file ${name}: ${response.status}`);
-      }
-    },
-    async deleteFile(name) {
-      if (!httpBase || !sessionToken) {
-        throw new Error("Bloom host bridge is not initialized.");
-      }
-      const response = await fetch(fileUrl(name), { method: "DELETE" });
-      if (!response.ok && response.status !== 404) {
-        throw new Error(`Failed to delete host file ${name}: ${response.status}`);
-      }
-    },
-    async clearAllFiles() {
-      // Best-effort: delete the well-known top-level files; history PNGs
-      // are cleaned up by bloomHostPersistence.clear() in normal operation.
-      await Promise.allSettled([this.deleteFile("state.json"), this.deleteFile("connection.json")]);
-    },
+    ...createHttpHostFiles(() => ({ httpBase, sessionToken })),
   };
 };
 

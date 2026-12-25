@@ -40,8 +40,6 @@ import {
   buildMeasuredStatKey,
   DEFAULT_MODEL,
   getModelInfoById,
-  isModelImageQuality,
-  isModelReasoningLevel,
   resolveToolModelId,
   normalizeModelByTool,
 } from "../lib/modelsCatalog";
@@ -78,14 +76,13 @@ import {
   writeFolderAppState,
   writeHistoryImageRecord,
 } from "../services/persistence/fileSystemAccess";
-import { getStyleIdFromParams, getStyleIdFromImageRecord } from "../lib/artStyles";
+import { getStyleIdFromParams } from "../lib/artStyles";
 import {
   ACCEPT_EVENT,
   AnalyticsProperties,
   BATCH_RUN_EVENT,
   buildAcceptEventProperties,
   buildBatchRunEventProperties,
-  buildGenerateEventProperties,
   GENERATE_EVENT,
   OPEN_EVENT,
 } from "../lib/analyticsEvents";
@@ -102,17 +99,21 @@ import {
   toolSupportsBatch,
 } from "../lib/toolHelpers";
 import { formatCreditsValue } from "../lib/formatters";
-import { ImageSourceSummary } from "../lib/imageSourceSummary";
+import {
+  buildBookImageEntry,
+  buildBookOriginalRecord,
+  buildHostBookImageRecord,
+  buildToolRunRecord,
+  createRecordId,
+  findBookOriginalRecord,
+} from "../lib/toolRunRecords";
+import { isAbortError, runToolOnImageReporting } from "../lib/trackedToolRun";
+import { normalizeQualityByTool, normalizeReasoningByTool } from "../lib/persistedToolSettings";
 import { deriveToolRunOutput, toolRunSplitsResult } from "../lib/toolRunOutput";
 import { canRunModelEval, runModelEvalCase, type ModelEvalRunContext } from "../lib/modelEvalRun";
-import {
-  hashString,
-  normalizeGenerationTiming,
-  updateGenerationTiming,
-} from "../lib/generationTiming";
+import { normalizeGenerationTiming, updateGenerationTiming } from "../lib/generationTiming";
 import {
   MissingApiKeyError,
-  runToolOnImage,
   RunToolOnImageArgs,
   RunToolOnImageResult,
 } from "../lib/runToolOnImage";
@@ -141,7 +142,7 @@ import { mergeHistoryFields, sanitizePersistedAppState } from "../lib/persistedA
 import type { RunCostTarget } from "../lib/toolRunCostEstimate";
 
 // Helper to create UUIDs
-const uuid = () => Math.random().toString(36).substring(2, 9);
+const uuid = createRecordId;
 
 // MODEL_CATALOG + DEFAULT_MODEL come from lib/modelsCatalog.
 
@@ -212,38 +213,6 @@ const LOW_CREDITS_THRESHOLD_USD = 3;
 
 const getNowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
-const normalizeReasoningByTool = (value: unknown): Record<string, ModelReasoningLevel> => {
-  if (!value || typeof value !== "object") {
-    return {};
-  }
-
-  const normalized: Record<string, ModelReasoningLevel> = {};
-  Object.entries(value as Record<string, unknown>).forEach(([toolId, level]) => {
-    const cleanToolId = toolId.trim();
-    if (cleanToolId && isModelReasoningLevel(level)) {
-      normalized[cleanToolId] = level;
-    }
-  });
-
-  return normalized;
-};
-
-const normalizeQualityByTool = (value: unknown): Record<string, ModelImageQuality> => {
-  if (!value || typeof value !== "object") {
-    return {};
-  }
-
-  const normalized: Record<string, ModelImageQuality> = {};
-  Object.entries(value as Record<string, unknown>).forEach(([toolId, quality]) => {
-    const cleanToolId = toolId.trim();
-    if (cleanToolId && isModelImageQuality(quality)) {
-      normalized[cleanToolId] = quality;
-    }
-  });
-
-  return normalized;
-};
-
 const normalizeMeasuredStatsByKey = (value: unknown): Record<string, MeasuredStats> => {
   if (!value || typeof value !== "object") {
     return {};
@@ -271,25 +240,6 @@ const normalizeMeasuredStatsByKey = (value: unknown): Record<string, MeasuredSta
 
   return normalized;
 };
-
-const buildBookImageEntry = (url: string, index: number): ImageRecord => ({
-  id: `env-${index}-${hashString(url)}`,
-  parentId: null,
-  imageData: url,
-  imageFileName: null,
-  toolId: "bookImages",
-  parameters: {},
-  sourceStyleId: null,
-  durationMs: 0,
-  cost: 0,
-  model: "",
-  timestamp: 0,
-  promptUsed: "",
-  sourceSummary: { kind: "bookImage" },
-  resolution: undefined,
-  isStarred: false,
-  origin: "bookImages",
-});
 
 const replaceBookImageStripItem = (
   currentIds: string[],
@@ -326,22 +276,6 @@ const buildRecoveredHistoryEntry = (entry: {
   isStarred: false,
   origin: "generated",
 });
-
-/**
- * How a generation attempt ended, for analytics. Kept to a small set of values rather than the
- * error text, which is unbounded and can quote the model or the user. "no api key", "rate
- * limited" and "insufficient credits" are separated out because each points at a different fix.
- */
-const classifyGenerationFailure = (error: unknown): string => {
-  if (error instanceof MissingApiKeyError) return "no api key";
-  const name = error instanceof DOMException ? error.name : (error as any)?.name;
-  if (name === "AbortError") return "cancelled";
-  if (error instanceof OpenRouterApiError) {
-    if (error.reason === "rate-limited") return "rate limited";
-    if (error.reason === "insufficient-credits") return "insufficient credits";
-  }
-  return "error";
-};
 
 export interface ImageToolsWorkspaceProps {
   persistence: ImageToolsStatePersistence;
@@ -614,27 +548,16 @@ function ImageToolsWorkspaceInner({
   const resolvedBookImageEntries = useMemo(() => {
     if (bookImages.length) {
       return bookImages
-        .map((image, index) => ({
-          id: image.id?.trim(),
-          url: image.src?.trim(),
+        .map((image, index) => ({ image, index }))
+        .filter(({ image }) => Boolean(image.id?.trim()) && Boolean(image.src?.trim()))
+        .map(({ image, index }) => ({
+          ...buildHostBookImageRecord(image, index),
           pageLabel: image.pageLabel ?? null,
-          isPlaceholder: image.isPlaceholder,
-          credits: image.credits ?? null,
-          suggestedTarget: image.suggestedTarget ?? null,
-          index,
-        }))
-        .filter(({ id, url }) => Boolean(id) && Boolean(url))
-        .map(({ id, url, pageLabel, isPlaceholder, credits, suggestedTarget, index }) => ({
-          ...buildBookImageEntry(url as string, index),
-          id: id as string,
-          credits,
-          suggestedTarget,
-          pageLabel,
           // Empty book slots: show our own placeholder graphic rather than the
           // book's placeHolder.png (which isn't served as a book file), and mark
           // the record as holding no image, which is what keeps it out of the
           // "Image to Edit" panel and the reference slots.
-          ...(isPlaceholder ? { imageData: imagePlaceholder, isEmptyBookSlot: true } : {}),
+          ...(image.isPlaceholder ? { imageData: imagePlaceholder, isEmptyBookSlot: true } : {}),
         }));
     }
 
@@ -2417,42 +2340,12 @@ function ImageToolsWorkspaceInner({
       if (source.origin !== "bookImages") {
         return { parentId: source.id, snapshot: null };
       }
-      const existing = stateRef.current.history.find(
-        (item) => item.origin === "bookOriginal" && item.incomingSlotId === source.id,
-      );
+      const existing = findBookOriginalRecord(stateRef.current.history, source);
       if (existing) {
         return { parentId: existing.id, snapshot: null };
       }
 
-      const imageData = await ensureDataUrl(source.imageData);
-      const resolution = source.resolution ?? (await getImageDimensions(imageData));
-      // ensureDataUrl embeds the fetched blob's MIME in the data URL, so this is
-      // the first point at which a host-served book image's format is knowable.
-      const sourceMime = source.sourceMime ?? getMimeTypeFromUrl(imageData);
-      let snapshot: ImageRecord = {
-        id: uuid(),
-        parentId: null,
-        // Ties the snapshot to its book slot: dedupes repeat edits of the same
-        // image, and makes the snapshot assignable back to the slot (revert).
-        incomingSlotId: source.id,
-        imageData,
-        toolId: "bookImages",
-        parameters: {},
-        sourceStyleId: null,
-        durationMs: 0,
-        cost: 0,
-        model: "",
-        timestamp: Date.now(),
-        promptUsed: "",
-        sourceSummary: { kind: "originalBookImage" },
-        resolution,
-        isStarred: false,
-        origin: "bookOriginal",
-        name: source.name ?? null,
-        credits: source.credits ?? null,
-        sourceMime,
-        suggestedTarget: source.suggestedTarget ?? null,
-      };
+      let snapshot = await buildBookOriginalRecord(source);
       if (fsBinding) {
         snapshot = await persistHistoryImage(snapshot);
       }
@@ -2461,11 +2354,8 @@ function ImageToolsWorkspaceInner({
     [fsBinding, persistHistoryImage],
   );
 
-  // Counts generation attempts that actually reached a model, within this editor session, so the
-  // host can tell a first try from a tenth -- someone still generating on their tenth attempt is
-  // telling us something about output quality that a plain total never would. Attempts stopped
-  // before anything was sent (no API key) deliberately do not consume a number.
-  const generationAttemptCountRef = useRef(0);
+  // The generation attempts of this editor session (see runToolOnImageReporting).
+  const generationAttemptCountRef = useRef({ count: 0 });
   // Which tool the editor opened on, captured as it is decided rather than read back from
   // state: the auto-select effect below sets it during the same commit the open event is
   // reported in, so the rendered value is still the previous one at that point.
@@ -2502,12 +2392,9 @@ function ImageToolsWorkspaceInner({
   );
 
   /**
-   * Run one generation, telling the host how the attempt went. Only the generation call is
-   * wrapped, not the whole handler, so there is exactly one event per attempt: a later
-   * post-processing failure is not a failed generation -- the model already ran and was paid
-   * for. Retries inside a batch run legitimately arrive as separate attempts.
+   * Run one generation, telling the host how the attempt went (see runToolOnImageReporting).
    */
-  const runToolOnImageTracked = async (
+  const runToolOnImageTracked = (
     args: RunToolOnImageArgs,
     run: {
       batch: boolean;
@@ -2516,68 +2403,18 @@ function ImageToolsWorkspaceInner({
       /** The book slot this image is headed for, if any. */
       slotId: string | null | undefined;
     },
-  ): Promise<RunToolOnImageResult> => {
-    // Not every "generation" costs anything: remove_background is done locally, and the free
-    // Local Dummy model can be picked for any tool. Counting those alongside paid ones would
-    // inflate the totals and drag average cost down. They are tagged rather than skipped -- the
-    // usage is still worth knowing, it just has to be filterable. The rule for a local-only tool
-    // is the one modelsCatalog uses, remove_background included; the model-level case is caught
-    // by spentCredits on success, which is the only thing that knows for certain.
-    const runsLocally = args.tool.id === "remove_background" || !!args.tool.localOnly;
-    const common = buildGenerateEventProperties({
-      tool: args.tool,
-      params: args.params,
-      toolModel: args.toolModel ?? null,
-      reasoningByTool: args.reasoningByTool,
-      qualityByTool: args.qualityByTool,
-      referenceCount: args.constrainedReferences.length,
-      hasTargetImage: Boolean(args.targetImage),
-      runsLocally,
-      batch: run.batch,
-      batchSize: run.batchSize,
-      slotId: run.slotId,
-      launchedBookImageId: selectedBookImageId ?? null,
-      bookImageSlotIds,
-      targetSlotEmpty: isEmptyTargetSlot(run.slotId),
-    });
-    // Isolated from the generation itself (see trackEvent). These calls sit either side of the
-    // await, so a host whose analytics code threw would otherwise be caught by the catch below:
-    // the success case would be reported as a failure AND rethrown, losing an image the user had
-    // already paid for, and the failure case would replace the real error with the analytics
-    // one. Telling the host about a generation must never be able to affect the generation.
-    const report = (properties: AnalyticsProperties) => {
-      trackEvent(GENERATE_EVENT, { ...common, ...properties });
-    };
-    try {
-      const result = await runToolOnImage(args);
-      report({
-        result: "success",
-        attemptNumber: ++generationAttemptCountRef.current,
-        durationSeconds: Number.isFinite(result.durationMs)
-          ? Math.round(result.durationMs / 1000)
-          : 0,
-        costUSD: Number.isFinite(result.cost) ? Number(result.cost.toFixed(4)) : 0,
-        // The one field that knows whether real OpenRouter credit was actually spent.
-        spentCredits: !!result.shouldRefreshCredits,
-      });
-      return result;
-    } catch (error) {
-      const outcome = classifyGenerationFailure(error);
-      // A missing API key is thrown before anything is sent, so it must not consume an attempt
-      // number. Otherwise clicking Apply a few times without credentials would push every later,
-      // real generation up the count and blunt exactly the "still trying on the tenth go" signal
-      // the number exists for. The event is still worth sending -- it says someone tried to
-      // generate and was stopped by the key -- it just reports the count so far.
-      report({
-        result: outcome,
-        attemptNumber:
-          outcome === "no api key"
-            ? generationAttemptCountRef.current
-            : ++generationAttemptCountRef.current,
-      });
-      throw error;
-    }
-  };
+  ): Promise<RunToolOnImageResult> =>
+    runToolOnImageReporting(
+      args,
+      {
+        ...run,
+        launchedBookImageId: selectedBookImageId ?? null,
+        bookImageSlotIds,
+        targetSlotEmpty: isEmptyTargetSlot(run.slotId),
+      },
+      generationAttemptCountRef.current,
+      (properties) => trackEvent(GENERATE_EVENT, properties),
+    );
 
   const handleApplyTool = async (toolId: string, params: Record<string, string>) => {
     const tool = TOOLS.find((t) => t.id === toolId);
@@ -2667,23 +2504,6 @@ function ImageToolsWorkspaceInner({
 
     try {
       const constrainedReferences = referenceItems.slice(0, max);
-      const referenceStyleId =
-        constrainedReferences
-          .map((item) => getStyleIdFromImageRecord(item))
-          .find((styleId): styleId is string => Boolean(styleId)) || null;
-      const derivedSourceStyleId =
-        getStyleIdFromParams(params) ||
-        getStyleIdFromImageRecord(targetImage) ||
-        referenceStyleId ||
-        null;
-      const editImageCount = requiresEditImage && targetImage ? 1 : 0;
-      const referenceImageCount = constrainedReferences.length;
-      const sourceSummary: ImageSourceSummary = {
-        kind: "toolRun",
-        editImageCount,
-        referenceImageCount,
-      };
-
       const isBreakComic = tool.id === "break_comic_into_images";
       // Phase plan for the loading overlay. Only tools that do more than a
       // single image fetch get phases: break-comic redraws the sheet, then
@@ -2821,36 +2641,19 @@ function ImageToolsWorkspaceInner({
         parentIdOverride?: string | null,
         extraFields?: Partial<ImageRecord>,
       ): Promise<ImageRecord> => {
-        const resolution = await getImageDimensions(imageData);
-        const incomingSlotId = resolveIncomingSlotId(targetImage);
-
+        const ownParentId = targetImage ? editSourceParentId : constrainedReferences[0]?.id || null;
         let item: ImageRecord = {
-          id: uuid(),
-          parentId:
-            parentIdOverride !== undefined
-              ? parentIdOverride
-              : requiresEditImage && targetImage
-                ? editSourceParentId
-                : constrainedReferences[0]?.id || null,
-          incomingSlotId,
-          imageData,
-          toolId: tool.id,
-          parameters: params,
-          durationMs,
-          cost,
-          model,
-          reasoningLevel: reasoningLevelForRequest,
-          timestamp: Date.now(),
-          promptUsed: prompt,
-          sourceStyleId: derivedSourceStyleId,
-          sourceSummary,
-          resolution,
-          isStarred: false,
-          sourceMime: getMimeTypeFromUrl(imageData),
-          // Credits carry only when the source image was actually edited; a
-          // reference-only or from-scratch generation is a new work and must
-          // not inherit anyone's credits.
-          credits: requiresEditImage && targetImage ? (targetImage.credits ?? null) : null,
+          ...(await buildToolRunRecord({
+            tool,
+            params,
+            imageData,
+            // Not runResult's own durationMs, which lacks the time that splitting took.
+            runResult: { ...runResult, durationMs },
+            targetImage,
+            references: constrainedReferences,
+            parentId: parentIdOverride !== undefined ? parentIdOverride : ownParentId,
+            incomingSlotId: resolveIncomingSlotId(targetImage),
+          })),
           ...extraFields,
         };
 
@@ -3189,21 +2992,6 @@ function ImageToolsWorkspaceInner({
       }
 
       try {
-        const referenceStyleId =
-          constrainedReferences
-            .map((item) => getStyleIdFromImageRecord(item))
-            .find((styleId): styleId is string => Boolean(styleId)) || null;
-        const derivedSourceStyleId =
-          getStyleIdFromParams(params) ||
-          getStyleIdFromImageRecord(targetImage) ||
-          referenceStyleId ||
-          null;
-        const sourceSummary: ImageSourceSummary = {
-          kind: "toolRun",
-          editImageCount: 1,
-          referenceImageCount: constrainedReferences.length,
-        };
-
         const runResult = await runToolOnImageTracked(
           {
             tool,
@@ -3260,28 +3048,17 @@ function ImageToolsWorkspaceInner({
         // below, in the same synchronous block as the result + assignment.
         const { parentId, snapshot: originalSnapshot } =
           await buildBookOriginalSnapshot(targetImage);
-        const resolution = await getImageDimensions(runResult.processedImageData);
         const incomingSlotId = resolveIncomingSlotId(targetImage);
-        let newItem: ImageRecord = {
-          id: uuid(),
+        let newItem = await buildToolRunRecord({
+          tool,
+          params,
+          imageData: runResult.processedImageData,
+          runResult,
+          targetImage,
+          references: constrainedReferences,
           parentId,
           incomingSlotId,
-          imageData: runResult.processedImageData,
-          toolId: tool.id,
-          parameters: params,
-          durationMs: runResult.durationMs,
-          cost: runResult.cost,
-          model: runResult.model,
-          reasoningLevel: runResult.reasoningLevelForRequest,
-          timestamp: Date.now(),
-          promptUsed: runResult.prompt,
-          sourceStyleId: derivedSourceStyleId,
-          sourceSummary,
-          resolution,
-          isStarred: false,
-          sourceMime: getMimeTypeFromUrl(runResult.processedImageData),
-          credits: targetImage.credits ?? null,
-        };
+        });
 
         if (fsBinding) {
           newItem = await persistHistoryImage(newItem);
@@ -3347,10 +3124,7 @@ function ImageToolsWorkspaceInner({
         signal: abortController.signal,
         isRateLimited: (error) =>
           error instanceof OpenRouterApiError && error.reason === "rate-limited",
-        isAbortError: (error) =>
-          error instanceof DOMException
-            ? error.name === "AbortError"
-            : (error as any)?.name === "AbortError",
+        isAbortError,
         wait: (ms, signal) =>
           new Promise<void>((resolve, reject) => {
             if (signal.aborted) {

@@ -5,12 +5,14 @@
  *   ?mode=bloom-iframe   Embedded in Bloom as an <iframe> overlay. Talk to the host
  *                        over postMessage via `createIframeBloomHostBridge()` and
  *                        render <BloomHostedImageEditor>. This is the production path.
+ *   ?mode=bloom-headless No interface at all: <HeadlessHost> puts an API on `window` through
+ *                        which Bloom runs the tools for a person's own AI.
  *   ?mode=bloom-harness  Standalone dev/e2e with a *fake* Bloom (BloomHostHarness),
  *                        which seeds demo data and an in-memory bridge.
  *   (no mode)            Plain standalone editor (<StandaloneImageEditor>), e.g. the demo
  *                        site, with browser/localStorage persistence.
  *
- * The same `dist`/`dist-app` build serves all three; Bloom loads `index.html` and adds
+ * The same `dist`/`dist-app` build serves them all; Bloom loads `index.html` and adds
  * `?mode=bloom-iframe`. (A retired design embedded us in a dedicated WebView2 window via
  * `chrome.webview`; that bridge has been removed — Bloom always uses the iframe path.)
  */
@@ -18,6 +20,7 @@ import React, { useEffect, useMemo } from "react";
 import { ENV_KEY_SKIP_FLAG } from "./lib/authFlags";
 import { useLastDragDelayMs } from "./components/dndDragState";
 import { BloomHostedImageEditor } from "./components/BloomHostedImageEditor";
+import { HeadlessHost } from "./components/HeadlessHost";
 import { BloomHostHarness } from "./components/BloomHostHarness";
 import { createIframeBloomHostBridge } from "./services/host/BloomHostBridge";
 import { StandaloneImageEditor } from "./components/StandaloneImageEditor";
@@ -110,6 +113,8 @@ export default function App() {
     () => (isBloomIframeHost ? createIframeBloomHostBridge() : null),
     [isBloomIframeHost],
   );
+
+  if (mode === "bloom-headless") return <HeadlessHost />;
 
   return (
     <>

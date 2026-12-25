@@ -124,6 +124,13 @@ The editor decides how it's running from the URL (`App.tsx`): `?mode=bloom-ifram
 fake-host `BloomHostHarness` (dev/e2e); no mode → the plain `StandaloneShell`. The host
 plumbing all hides behind `services/host/BloomHostBridge.ts`.
 
+Bloom also runs the tools with no window, for a person's own AI. It loads the same app with
+`?mode=bloom-headless` in an off-screen browser. The app then shows nothing and offers
+`window.bloomAiImageToolsHeadless` (`components/HeadlessHost.tsx`), which takes a request to list the
+tools, estimate a job or run it (`lib/headlessRuns.ts`). A run makes the same requests, history records
+and analytics events as a batch run in the window, so code that both need belongs in `lib/` and not in
+`ImageToolsWorkspace`.
+
 ### Dev loop (today)
 
 Bloom's `GetEditorUrl()` returns `http://localhost:3000/` in a DEBUG build, so the

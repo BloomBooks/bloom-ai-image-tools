@@ -4,6 +4,11 @@ import {
   type GenerateEventContext,
 } from "./analyticsEvents";
 import {
+  BATCH_CONCURRENCY,
+  BATCH_RATE_LIMIT_MAX_RETRIES,
+  resolveBatchRetryDelaysMs,
+} from "./batchPool";
+import {
   MissingApiKeyError,
   runToolOnImage,
   type RunToolOnImageArgs,
@@ -19,9 +24,9 @@ import { OpenRouterApiError } from "../services/openRouterService";
 export const classifyGenerationFailure = (error: unknown): string => {
   if (error instanceof MissingApiKeyError) return "no api key";
   if (isAbortError(error)) return "cancelled";
-  if (error instanceof OpenRouterApiError) {
-    if (error.reason === "rate-limited") return "rate limited";
-    if (error.reason === "insufficient-credits") return "insufficient credits";
+  if (isRateLimitedError(error)) return "rate limited";
+  if (error instanceof OpenRouterApiError && error.reason === "insufficient-credits") {
+    return "insufficient credits";
   }
   return "error";
 };
@@ -29,6 +34,22 @@ export const classifyGenerationFailure = (error: unknown): string => {
 /** Whether an error says that the run was cancelled. */
 export const isAbortError = (error: unknown): boolean =>
   (error as { name?: unknown } | null | undefined)?.name === "AbortError";
+
+/** Whether an error says that the service is busy, so that the same request can work later. */
+const isRateLimitedError = (error: unknown): boolean =>
+  error instanceof OpenRouterApiError && error.reason === "rate-limited";
+
+/**
+ * How a pool of generations behaves (see runBatchPool), whether the window or a run without it
+ * started them. The caller adds its signal, and how it waits.
+ */
+export const getGenerationPoolPolicy = () => ({
+  concurrency: BATCH_CONCURRENCY,
+  retryDelaysMs: resolveBatchRetryDelaysMs(),
+  maxRetries: BATCH_RATE_LIMIT_MAX_RETRIES,
+  isRateLimited: isRateLimitedError,
+  isAbortError,
+});
 
 /** What the generate event needs to know beyond the arguments of the run itself. */
 export type TrackedRunContext = Pick<

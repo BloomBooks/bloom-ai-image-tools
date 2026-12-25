@@ -1,7 +1,8 @@
 import React from "react";
 import {
   handleHeadlessRequest,
-  HeadlessRefusal,
+  HeadlessRefusalError,
+  type HeadlessRefusal,
   type HeadlessReply,
   type HeadlessRequest,
 } from "../lib/headlessRuns";
@@ -30,14 +31,14 @@ declare global {
 }
 
 /** Makes the API for a host. One request at a time. */
-export const createHeadlessApi = (handle = handleHeadlessRequest): HeadlessApi => {
+const createHeadlessApi = (): HeadlessApi => {
   let status: HeadlessStatus | null = null;
   return {
     start(request) {
       if (status?.state === "running") throw new Error("A request is already running.");
       status = { state: "running", done: 0, total: 0 };
       const { httpBase, sessionToken } = request.init;
-      handle(
+      handleHeadlessRequest(
         request,
         createHttpHostFiles(() => ({ httpBase, sessionToken })),
         (done, total) => {
@@ -51,7 +52,7 @@ export const createHeadlessApi = (handle = handleHeadlessRequest): HeadlessApi =
           status = {
             state: "failed",
             error: error instanceof Error ? error.message : String(error),
-            reason: error instanceof HeadlessRefusal ? error.reason : undefined,
+            reason: error instanceof HeadlessRefusalError ? error.reason : undefined,
           };
         },
       );

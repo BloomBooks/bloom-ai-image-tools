@@ -173,8 +173,17 @@ describe("estimate", () => {
     expect(reply.pictures[0].usd).toBeGreaterThan(0);
     expect(reply.totalUsd).toBeCloseTo(reply.pictures[0].usd! * 3);
     expect(reply.creditLeftUsd).toBe(3);
+    expect(reply.refusal).toBeNull();
     expect(editImage).not.toHaveBeenCalled();
     expect(store.size).toBe(0);
+  });
+
+  it("says that a run over the limit would be refused", async () => {
+    const reply = (await handleHeadlessRequest(
+      styleRequest({ action: "estimate", maxCostUsd: 0.001 }),
+      makeFiles().files,
+    )) as HeadlessEstimateReply;
+    expect(reply.refusal?.reason).toBe("over-limit");
   });
 
   it("works when the person has not connected the editor", async () => {
@@ -182,7 +191,7 @@ describe("estimate", () => {
       styleRequest({ action: "estimate", init: makeInit({ apiKey: null }) }),
       makeFiles().files,
     )) as HeadlessEstimateReply;
-    expect(reply.isConnected).toBe(false);
+    expect(reply.refusal?.reason).toBe("not-connected");
     expect(reply.totalUsd).toBeGreaterThan(0);
     expect(fetchKeyStatus).not.toHaveBeenCalled();
   });
@@ -225,7 +234,6 @@ describe("run", () => {
     expect(progress.at(-1)).toBe("3/3");
 
     const { resultId, imageId } = reply.results[0];
-    expect(reply.results[0].credits).toEqual(credits);
     expect(store.get(`history/${resultId}.png`)).toBe("data:image/png;base64,cmVzdWx0");
     const sidecar = JSON.parse(store.get(`history/${resultId}.json`)!);
     expect(sidecar).toMatchObject({
@@ -267,14 +275,14 @@ describe("run", () => {
     const total = await estimateTotal(styleRequest());
     await expect(
       handleHeadlessRequest(styleRequest({ maxCostUsd: total * 0.9 }), makeFiles().files),
-    ).rejects.toThrow(/Nothing was run/);
+    ).rejects.toThrow(/more than the limit/);
     expect(editImage).not.toHaveBeenCalled();
   });
 
   it("does not start without a limit, without a key, or in a Playground book", async () => {
     const refusal = (overrides: Partial<HeadlessRequest>) =>
       expect(handleHeadlessRequest(styleRequest(overrides), makeFiles().files)).rejects;
-    await refusal({ maxCostUsd: undefined }).toThrow(/the most that it may cost/);
+    await refusal({ maxCostUsd: undefined }).toThrow(/the most that a run may cost/);
     await refusal({ init: makeInit({ apiKey: null }) }).toThrow(/not connected/);
     await refusal({ init: makeInit({ playgroundMode: true }) }).toThrow(/Playground/);
     expect(editImage).not.toHaveBeenCalled();
@@ -331,7 +339,7 @@ describe("run", () => {
     });
     await expect(
       handleHeadlessRequest({ ...request, maxCostUsd: total / 2 }, makeFiles().files),
-    ).rejects.toThrow(/Nothing was run/);
+    ).rejects.toThrow(/more than the limit/);
     await expect(
       handleHeadlessRequest(
         { ...request, init: { ...init, showDeveloperTools: false } },

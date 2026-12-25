@@ -84,8 +84,7 @@ test.describe("without a window", () => {
     const reply = (status as { reply: HeadlessRunReply }).reply;
     expect(reply.failures).toEqual([]);
     expect(reply.results.map((result) => result.imageId)).toEqual(["p1:0", "p2:0"]);
-    for (const { resultId, imageId, size } of reply.results) {
-      expect(size.width).toBeGreaterThan(0);
+    for (const { resultId, imageId } of reply.results) {
       const bytes = saved.get(`history/${resultId}.png`)!;
       expect(bytes.subarray(1, 4).toString()).toBe("PNG");
       expect(JSON.parse(saved.get(`history/${resultId}.json`)!.toString())).toMatchObject({

@@ -107,7 +107,11 @@ import {
   createRecordId,
   findBookOriginalRecord,
 } from "../lib/toolRunRecords";
-import { isAbortError, runToolOnImageReporting } from "../lib/trackedToolRun";
+import {
+  getGenerationPoolPolicy,
+  isAbortError,
+  runToolOnImageReporting,
+} from "../lib/trackedToolRun";
 import { normalizeQualityByTool, normalizeReasoningByTool } from "../lib/persistedToolSettings";
 import { deriveToolRunOutput, toolRunSplitsResult } from "../lib/toolRunOutput";
 import { canRunModelEval, runModelEvalCase, type ModelEvalRunContext } from "../lib/modelEvalRun";
@@ -117,12 +121,7 @@ import {
   RunToolOnImageArgs,
   RunToolOnImageResult,
 } from "../lib/runToolOnImage";
-import {
-  BATCH_CONCURRENCY,
-  BATCH_RATE_LIMIT_MAX_RETRIES,
-  resolveBatchRetryDelaysMs,
-  runBatchPool,
-} from "../lib/batchPool";
+import { runBatchPool } from "../lib/batchPool";
 import {
   addItemToStrip,
   createDefaultThumbnailStripsSnapshot,
@@ -1261,11 +1260,7 @@ function ImageToolsWorkspaceInner({
       });
       setCredits(result);
     } catch (error) {
-      const isAbortError =
-        error instanceof DOMException
-          ? error.name === "AbortError"
-          : (error as any)?.name === "AbortError";
-      if (isAbortError) {
+      if (isAbortError(error)) {
         return;
       }
       console.error("Failed to fetch OpenRouter key status", error);
@@ -2296,12 +2291,8 @@ function ImageToolsWorkspaceInner({
         isProcessing: false,
       }));
     } catch (error) {
-      const isAbortError =
-        error instanceof DOMException
-          ? error.name === "AbortError"
-          : (error as any)?.name === "AbortError";
       setGenerationProgress(null);
-      if (isAbortError) {
+      if (isAbortError(error)) {
         setState((prev) => ({ ...prev, isProcessing: false }));
       } else {
         console.error("Failed to convert PDF to images:", error);
@@ -2865,12 +2856,8 @@ function ImageToolsWorkspaceInner({
         isProcessing: false,
       }));
     } catch (error) {
-      const isAbortError =
-        error instanceof DOMException
-          ? error.name === "AbortError"
-          : (error as any)?.name === "AbortError";
       setGenerationProgress(null);
-      if (isAbortError) {
+      if (isAbortError(error)) {
         shouldRefreshCredits = false;
         setState((prev) => ({ ...prev, isProcessing: false }));
       } else {
@@ -3118,13 +3105,8 @@ function ImageToolsWorkspaceInner({
       orderedIncomingIds,
       processOneImage,
       {
-        concurrency: BATCH_CONCURRENCY,
-        retryDelaysMs: resolveBatchRetryDelaysMs(),
-        maxRetries: BATCH_RATE_LIMIT_MAX_RETRIES,
+        ...getGenerationPoolPolicy(),
         signal: abortController.signal,
-        isRateLimited: (error) =>
-          error instanceof OpenRouterApiError && error.reason === "rate-limited",
-        isAbortError,
         wait: (ms, signal) =>
           new Promise<void>((resolve, reject) => {
             if (signal.aborted) {

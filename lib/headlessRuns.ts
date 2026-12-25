@@ -1,5 +1,4 @@
 import type {
-  ImageCredits,
   ImageRecord,
   ModelImageQuality,
   ModelInfo,
@@ -13,7 +12,6 @@ import type {
   IBloomHostInitPayload,
 } from "../services/host/BloomHostBridge";
 import { createAnalyticsSessionStamp } from "../services/host/BloomHostBridge";
-import { OpenRouterApiError } from "../services/openRouterService";
 import {
   createBloomHostPersistence,
   saveNewHistoryRecord,
@@ -26,13 +24,9 @@ import {
   buildBatchRunEventProperties,
   GENERATE_EVENT,
 } from "./analyticsEvents";
-import { ART_STYLES, CLEAR_ART_STYLE_ID } from "./artStyles";
-import {
-  BATCH_CONCURRENCY,
-  BATCH_RATE_LIMIT_MAX_RETRIES,
-  resolveBatchRetryDelaysMs,
-  runBatchPool,
-} from "./batchPool";
+import { getArtStylesByCategories } from "./artStyles";
+import { runBatchPool } from "./batchPool";
+import { formatCost } from "./formatters";
 import { normalizeGenerationTiming } from "./generationTiming";
 import { getImageDimensions, type ImageDimensions } from "./imageUtils";
 import {
@@ -56,7 +50,7 @@ import {
   buildToolRunRecord,
   findBookOriginalRecord,
 } from "./toolRunRecords";
-import { isAbortError, runToolOnImageReporting } from "./trackedToolRun";
+import { getGenerationPoolPolicy, runToolOnImageReporting } from "./trackedToolRun";
 
 /**
  * The editor's tools for a host that shows no window: Bloom offers them to a person's
@@ -86,9 +80,9 @@ export interface HeadlessRequest {
   /** The ids of the init payload's bookImages to work on. */
   imageIds?: string[];
   /**
-   * For "run": the most it may cost, in US dollars. A run that costs money needs it. A
-   * run whose estimate is higher does not start, and one that turns out to cost more
-   * than estimated stops before the picture that would go past it.
+   * The most a run may cost, in US dollars. A run that costs money needs it. A run whose
+   * estimate is higher does not start, and one that turns out to cost more than
+   * estimated stops before the picture that would go past it.
    */
   maxCostUsd?: number;
   /**
@@ -131,8 +125,8 @@ export interface HeadlessEstimateReply {
   /** The whole job; null when it costs money and the editor has no price for the model. */
   totalUsd: number | null;
   pictures: { id: string; usd: number | null }[];
-  /** Whether the person has connected the editor to OpenRouter. */
-  isConnected: boolean;
+  /** Why a run of this request would be refused, or null. */
+  refusal: HeadlessRefusal | null;
   /** What the person can still spend there; null when not connected or not known. */
   creditLeftUsd: number | null;
 }
@@ -140,12 +134,9 @@ export interface HeadlessEstimateReply {
 export interface HeadlessRunResult {
   /** The bookImages id that the picture was made from. */
   imageId: string;
-  /** The picture's id in the book's history, for the host's commit. */
+  /** The picture's id in the book's history, where its record says which slot and credits it has. */
   resultId: string;
-  credits: ImageCredits | null;
   costUsd: number;
-  size: ImageDimensions;
-  sourceSize: ImageDimensions;
 }
 
 export interface HeadlessRunReply {
@@ -159,13 +150,19 @@ export interface HeadlessRunReply {
 
 export type HeadlessReply = HeadlessToolsReply | HeadlessEstimateReply | HeadlessRunReply;
 
-/** A refusal that the host may want to explain in its own words. */
-export class HeadlessRefusal extends Error {
-  readonly reason: "not-connected" | "over-limit";
-  constructor(reason: HeadlessRefusal["reason"], message: string) {
-    super(message);
-    this.name = "HeadlessRefusal";
-    this.reason = reason;
+/** Why a run must not start. The host can go by the reason to explain it in its own words. */
+export interface HeadlessRefusal {
+  reason: "playground" | "not-connected" | "no-limit" | "no-price" | "over-limit";
+  message: string;
+}
+
+/** What a run that must not start throws. */
+export class HeadlessRefusalError extends Error {
+  readonly reason: HeadlessRefusal["reason"];
+  constructor(refusal: HeadlessRefusal) {
+    super(refusal.message);
+    this.name = "HeadlessRefusalError";
+    this.reason = refusal.reason;
   }
 }
 
@@ -178,11 +175,10 @@ export const canRunHeadless = (tool: ToolDefinition): boolean =>
 
 /** The art styles that a parameter accepts. */
 const artStylesFor = (parameter: ToolParameter) =>
-  ART_STYLES.filter(
-    (style) =>
-      !(parameter.excludeNoneStyle && style.id === CLEAR_ART_STYLE_ID) &&
-      !parameter.excludeArtStyleIds?.includes(style.id),
-  );
+  getArtStylesByCategories(parameter.artStyleCategories, {
+    excludeNone: parameter.excludeNoneStyle,
+    excludeIds: parameter.excludeArtStyleIds,
+  });
 
 /** Whether a run must be told this parameter, because no default can stand in for it. */
 const isRequired = (parameter: ToolParameter) =>
@@ -220,7 +216,7 @@ const listTools = (): HeadlessToolsReply => ({
         })),
     };
   }),
-  artStyles: ART_STYLES.filter((style) => style.id !== CLEAR_ART_STYLE_ID).map(
+  artStyles: getArtStylesByCategories(undefined, { excludeNone: true }).map(
     ({ id, name, description, categories }) => ({
       id,
       name,
@@ -347,6 +343,40 @@ const prepareRun = async (
   };
 };
 
+/** Why a run must not start, or null when it may. */
+const findRefusal = (run: PreparedRun, request: HeadlessRequest): HeadlessRefusal | null => {
+  if (request.init.playgroundMode) {
+    return {
+      reason: "playground",
+      message:
+        'This book is made from the "Playground" template, where the AI Image Editor makes no pictures.',
+    };
+  }
+  if (!run.costsMoney) return null;
+  if (!request.init.apiKey?.trim() && !request.useFreeTestModel) {
+    return {
+      reason: "not-connected",
+      message: "The AI Image Editor is not connected to OpenRouter.",
+    };
+  }
+  if (request.maxCostUsd === undefined) {
+    return { reason: "no-limit", message: "Say the most that a run may cost." };
+  }
+  if (run.totalUsd === null) {
+    return {
+      reason: "no-price",
+      message: `There is no price for ${run.toolModel.name}, so its cost cannot be limited.`,
+    };
+  }
+  if (run.totalUsd > request.maxCostUsd) {
+    return {
+      reason: "over-limit",
+      message: `This would cost about ${formatCost(run.totalUsd)}, which is more than the limit of ${formatCost(request.maxCostUsd)}.`,
+    };
+  }
+  return null;
+};
+
 const estimate = async (
   request: HeadlessRequest,
   files: IBloomHostFiles,
@@ -366,39 +396,9 @@ const estimate = async (
     costsMoney: run.costsMoney,
     totalUsd: run.totalUsd,
     pictures: run.images.map(({ source, usd }) => ({ id: source.id, usd })),
-    isConnected: Boolean(apiKey) || Boolean(request.useFreeTestModel),
+    refusal: findRefusal(run, request),
     creditLeftUsd: amounts.length ? Math.min(...amounts) : null,
   };
-};
-
-const formatUsd = (usd: number) => `$${usd.toFixed(2)}`;
-
-/** Refuse a run that must not start. */
-const checkMayRun = (run: PreparedRun, request: HeadlessRequest) => {
-  if (request.init.playgroundMode) {
-    throw new Error(
-      'This book is made from the "Playground" template, where the AI Image Editor makes no pictures.',
-    );
-  }
-  if (!run.costsMoney) return;
-  if (!request.init.apiKey?.trim() && !request.useFreeTestModel) {
-    throw new HeadlessRefusal(
-      "not-connected",
-      "The AI Image Editor is not connected to OpenRouter.",
-    );
-  }
-  if (request.maxCostUsd === undefined) {
-    throw new Error("A run that costs money must say the most that it may cost.");
-  }
-  if (run.totalUsd === null) {
-    throw new Error(`There is no price for ${run.toolModel.name}, so its cost cannot be limited.`);
-  }
-  if (run.totalUsd > request.maxCostUsd) {
-    throw new HeadlessRefusal(
-      "over-limit",
-      `This would cost about ${formatUsd(run.totalUsd)}, which is more than the limit of ${formatUsd(request.maxCostUsd)}. Nothing was run.`,
-    );
-  }
 };
 
 const run = async (
@@ -407,7 +407,8 @@ const run = async (
   onProgress: (done: number, total: number) => void,
 ): Promise<HeadlessRunReply> => {
   const prepared = await prepareRun(request, files);
-  checkMayRun(prepared, request);
+  const refusal = findRefusal(prepared, request);
+  if (refusal) throw new HeadlessRefusalError(refusal);
   const { tool, params, images } = prepared;
   const toolModel = request.useFreeTestModel ? LOCAL_DUMMY_MODEL : prepared.toolModel;
 
@@ -442,12 +443,12 @@ const run = async (
   let committedUsd = 0;
 
   const runOne = async (id: string) => {
-    const { record, usd } = images.find((image) => image.source.id === id)!;
+    const { source, record, usd } = images.find((image) => image.source.id === id)!;
     const expectedUsd = usd ?? 0;
     // A small allowance, so that adding fractions of a cent cannot refuse the last picture.
     if (prepared.costsMoney && spentUsd + committedUsd + expectedUsd > maxCostUsd + 1e-6) {
       throw new Error(
-        `Not made: ${formatUsd(spentUsd)} is spent, and this picture would go past the limit of ${formatUsd(maxCostUsd)}.`,
+        `Not made: ${formatCost(spentUsd)} is spent, and this picture would go past the limit of ${formatCost(maxCostUsd)}.`,
       );
     }
     committedUsd += expectedUsd;
@@ -459,8 +460,7 @@ const run = async (
           toolModel,
           requiresEditImage: true,
           targetImage: record,
-          targetSlotPageLabel:
-            request.init.bookImages.find((image) => image.id === id)?.pageLabel ?? null,
+          targetSlotPageLabel: source.pageLabel ?? null,
           hostSuggestedTarget: record.suggestedTarget ?? null,
           params,
           constrainedReferences: [],
@@ -506,14 +506,7 @@ const run = async (
     });
     // Saved at once, so that a failure later in the run cannot lose a picture that is paid for.
     await saveNewHistoryRecord(files, result);
-    results.push({
-      imageId: id,
-      resultId: result.id,
-      credits: result.credits ?? null,
-      costUsd: runResult.cost,
-      size: result.resolution ?? record.resolution,
-      sourceSize: record.resolution,
-    });
+    results.push({ imageId: id, resultId: result.id, costUsd: runResult.cost });
   };
 
   trackBatch("started", 0, 0);
@@ -523,13 +516,8 @@ const run = async (
     images.map((image) => image.source.id),
     runOne,
     {
-      concurrency: BATCH_CONCURRENCY,
-      retryDelaysMs: resolveBatchRetryDelaysMs(),
-      maxRetries: BATCH_RATE_LIMIT_MAX_RETRIES,
+      ...getGenerationPoolPolicy(),
       signal,
-      isRateLimited: (error) =>
-        error instanceof OpenRouterApiError && error.reason === "rate-limited",
-      isAbortError,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },
     {

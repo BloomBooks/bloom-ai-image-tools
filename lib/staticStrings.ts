@@ -15,12 +15,22 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.BookImages.Replacement": "Replacement",
   "AiImageEditor.Characters.NamePlaceholder": "Name",
   "AiImageEditor.Characters.PasteToAdd": "Paste an image to add a character",
+  "AiImageEditor.Connection.Busy": "You can change this when the image that is being made is done.",
+  "AiImageEditor.Connection.Checking": "Checking your {0} plan…",
+  "AiImageEditor.Connection.InUse": "In use",
+  "AiImageEditor.Connection.Introduction":
+    "Choose what the tools make images with. You can set up more than one. Only the one that you choose here is used, and you can change it whenever you like.",
+  "AiImageEditor.Connection.NoEngine":
+    "This tool needs an engine that your {0} plan does not have. To run it, choose another connection.",
+  "AiImageEditor.Connection.NotReady":
+    "{0} is not ready to use. Set it up, or choose another connection.",
+  "AiImageEditor.Connection.OpenSettings": "Open settings",
   "AiImageEditor.Credits.AccountCreditsUsed": "{0} used of {1} account credits",
   "AiImageEditor.Credits.AmountLeft": "{0} left",
   "AiImageEditor.Credits.AmountOfAmount": "{0} of {1}",
   "AiImageEditor.Credits.AmountTotal": "{0} total",
   "AiImageEditor.Credits.AmountUsed": "{0} used",
-  "AiImageEditor.Credits.Label": "AI image generator credits",
+  "AiImageEditor.Credits.OpenRouterCredits": "OpenRouter Credits",
   "AiImageEditor.Error.AddReferenceImage":
     "Please add a reference image for this tool (drag from history or upload).",
   "AiImageEditor.Error.CouldNotLoadImage": "Could not load image. Please try again.",
@@ -62,6 +72,70 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Panel.Pieces": "Pieces",
   "AiImageEditor.Panel.ReferenceImages": "Characters and other Reference Images",
   "AiImageEditor.Panel.Result": "Result",
+  "AiImageEditor.Plan.ChatGpt.Instructions": "How to install Codex",
+  "AiImageEditor.Plan.ChatGpt.NotIncluded":
+    "OpenAI does not include making images in Codex on the free plan.",
+  "AiImageEditor.Plan.ChatGpt.Ready":
+    "Images count toward the same limits as your other use of Codex.",
+  "AiImageEditor.Plan.ChatGpt.SignIn": "Sign in with ChatGPT",
+  "AiImageEditor.Plan.ChatGpt.SignInNote":
+    "Codex is installed. Making images needs a paid ChatGPT plan.",
+  "AiImageEditor.Plan.ChatGpt.SigningIn":
+    "Finish signing in, in your browser. Then come back here.",
+  "AiImageEditor.Plan.ChatGpt.WhatItIs":
+    "This needs Codex, a program that OpenAI supplies, and a paid ChatGPT plan. Install Codex, then check again.",
+  "AiImageEditor.Plan.CheckAgain": "Check again",
+  "AiImageEditor.Plan.Checking": "Checking…",
+  "AiImageEditor.Plan.ChoosesSize":
+    "{0} decides how large the image is, usually 1000 to 1700 pixels on the long side.",
+  "AiImageEditor.Plan.Details": "Details",
+  "AiImageEditor.Plan.DownloadAndInstall": "Download and install",
+  "AiImageEditor.Plan.Downloaded": "Installing Antigravity… {0} MB downloaded",
+  "AiImageEditor.Plan.Error.Busy": "{0} is still making another image. Wait until it is done.",
+  "AiImageEditor.Plan.Error.LimitReached":
+    "You have used all that your {0} plan allows for now. Try again later.",
+  "AiImageEditor.Plan.Error.LimitReachedUntil":
+    "You have used all that your {0} plan allows for now. You can make images again at {1}.",
+  "AiImageEditor.Plan.Error.NoImage": "{0} answered without an image.",
+  "AiImageEditor.Plan.Error.NotIncluded": "Your {0} plan does not include making images.",
+  "AiImageEditor.Plan.Error.NotSignedIn":
+    "You are not signed in to {0}. Sign in again in the settings.",
+  "AiImageEditor.Plan.Error.Timeout": "{0} took too long to answer.",
+  "AiImageEditor.Plan.Google.DataUse":
+    "Google may use what you send, pictures included, to improve its products, unless you turn that off in Antigravity's own settings.",
+  "AiImageEditor.Plan.Google.Instructions": "Google's own instructions",
+  "AiImageEditor.Plan.Google.Quota": "Antigravity quota: {0}",
+  "AiImageEditor.Plan.Google.QuotaNote":
+    "This is Antigravity's general quota. Google does not say how many images you have left, so images can run out sooner.",
+  "AiImageEditor.Plan.Google.Ready":
+    "A batch makes one image at a time and stops at the first problem.",
+  "AiImageEditor.Plan.Google.SignIn": "Sign in with Google",
+  "AiImageEditor.Plan.Google.SignInNote":
+    "Antigravity is installed. Sign in with the Google account whose plan you want to use.",
+  "AiImageEditor.Plan.Google.SigningIn":
+    "First, choose your Google account in your browser. Then go to the window named “Antigravity sign-in”, which may be behind this one. Type the number of your plan there and press Enter.",
+  "AiImageEditor.Plan.Google.Terms": "Google's terms",
+  "AiImageEditor.Plan.Google.WhatItIs":
+    "This needs Antigravity, a program that Google supplies. You sign in to it with your own Google account, free or paid, and Google's terms apply: you must be 18 or older and in a country where Google offers it.",
+  "AiImageEditor.Plan.HasReset": "Has started again since the last look",
+  "AiImageEditor.Plan.InUse": "Using your {0} plan",
+  "AiImageEditor.Plan.Installing": "Installing Antigravity…",
+  "AiImageEditor.Plan.Left": "{0}% left",
+  "AiImageEditor.Plan.LeftUntil": "{0}% left, resets {1}",
+  "AiImageEditor.Plan.Limit": "Limit",
+  "AiImageEditor.Plan.LimitDays": "{0}-day limit",
+  "AiImageEditor.Plan.LimitHours": "{0}-hour limit",
+  "AiImageEditor.Plan.NotReady": "Your {0} plan is not ready",
+  "AiImageEditor.Plan.OpenSignInPage": "Open the sign-in page",
+  "AiImageEditor.Plan.ReadyLabel": "Ready to use",
+  "AiImageEditor.Plan.SignedInAs": "Signed in as {0}",
+  "AiImageEditor.Plan.SignedInAsWithPlan": "Signed in as {0}, {1} plan",
+  "AiImageEditor.Plan.Title": "Your {0} plan",
+  "AiImageEditor.Plan.TryAgain": "Try again",
+  "AiImageEditor.Plan.UsedUp": "Used up",
+  "AiImageEditor.Plan.UsedUpUntil": "Used up until {0}",
+  "AiImageEditor.Plan.Uses": "Uses your {0} plan{1}",
+  "AiImageEditor.Plan.Workspace": "Workspace: {0}",
   "AiImageEditor.Preview.Gallery": "Gallery",
   "AiImageEditor.Preview.InTheBookNow": "In the book now",
   "AiImageEditor.Preview.Loading": "Loading…",
@@ -121,6 +195,8 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.Welcome.Explanation":
     "Bloom AI Image Tools creates images using AI models from Google and other providers. These models charge per image — you pay for them through {0}, a service that lets you pre-load credits and use them across providers. Credits start at $5 — enough for roughly 25–50 images — and are only spent when you generate images. There's no subscription.",
   "AiImageEditor.Welcome.JustLookAround": "I just want to look around",
+  "AiImageEditor.Welcome.Plans":
+    "You can make images with a ChatGPT or Google plan that you already have, or pay for each image through OpenRouter.",
   "AiImageEditor.Welcome.Title": "Connect to generate images",
   "BookSettings.Resolution": "Resolution",
   "Common.Cancel": "Cancel",

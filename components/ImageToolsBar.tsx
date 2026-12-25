@@ -28,6 +28,7 @@ import {
   ToolParamsById,
   ThumbnailStripId,
   ThumbnailStripsSnapshot,
+  ToolDefinition,
 } from "../types";
 import { ImageTool } from "./tools/ImageTool";
 import { Workspace } from "./Workspace";
@@ -502,6 +503,9 @@ interface ImageToolsPanelBar {
   /** Demo session: passed on to the tools, which then refuse to run anything that
    *  would cost money. */
   playgroundMode?: boolean;
+  /** See the same props of ImageTool. */
+  describeConnectionProblem?: (tool: ToolDefinition) => string | null;
+  onOpenSettings?: () => void;
   onCancelProcessing: () => void;
   onToolSelect: (toolId: string | null) => void;
   onParamChange: (toolId: string, paramName: string, value: string) => void;
@@ -598,6 +602,8 @@ export const ImageToolsBar: React.FC<ImageToolsPanelBar> = ({
   onApplyTool,
   onApplyBatchTool,
   playgroundMode = false,
+  describeConnectionProblem,
+  onOpenSettings,
   onCancelProcessing,
   onToolSelect,
   onParamChange,
@@ -871,6 +877,8 @@ export const ImageToolsBar: React.FC<ImageToolsPanelBar> = ({
             hostedByBloom={hostedByBloom}
             isAuthenticated={appState.isAuthenticated}
             playgroundMode={playgroundMode}
+            describeConnectionProblem={describeConnectionProblem}
+            onOpenSettings={onOpenSettings}
             modelByTool={modelByTool}
             reasoningByTool={reasoningByTool}
             qualityByTool={qualityByTool}

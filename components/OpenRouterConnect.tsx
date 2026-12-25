@@ -40,6 +40,9 @@ interface OpenRouterConnectProps {
   /** When true, the AI image generators cannot be used at
    *  all, so the OpenRouter credential controls are disabled. */
   playgroundMode?: boolean;
+  /** Shown inside a card that names OpenRouter and has a radio button of its own
+   *  (ConnectionChoice), so this adds none. */
+  isInConnectionCard?: boolean;
 }
 
 export function OpenRouterConnect({
@@ -49,6 +52,7 @@ export function OpenRouterConnect({
   onProvideKey,
   onOpenExternalUrl,
   playgroundMode = false,
+  isInConnectionCard = false,
 }: OpenRouterConnectProps) {
   const l10n = useL10n();
   const [keyValue, setKeyValue] = useState(() => apiKeyPreview || "");
@@ -171,28 +175,35 @@ export function OpenRouterConnect({
       key={value}
       sx={{
         borderRadius: 3,
-        p: 2.5,
+        p: isInConnectionCard ? 0 : 2.5,
         display: "flex",
         flexDirection: "column",
         gap: 2,
-        backgroundColor: connectionMode === value ? theme.colors.surfaceAlt : theme.colors.surface,
+        backgroundColor: isInConnectionCard
+          ? "transparent"
+          : connectionMode === value
+            ? theme.colors.surfaceAlt
+            : theme.colors.surface,
         ...containerStyle,
       }}
     >
       <Stack direction="row" spacing={2} alignItems="flex-start">
-        <input
-          type="radio"
-          name="openrouter-connection-mode"
-          id={`openrouter-${value}`}
-          checked={connectionMode === value}
-          readOnly
-          data-testid={testId}
-          style={{ ...visuallyHiddenStyles, accentColor: theme.colors.accent }}
-        />
+        {!isInConnectionCard && (
+          <input
+            type="radio"
+            name="openrouter-connection-mode"
+            id={`openrouter-${value}`}
+            checked={connectionMode === value}
+            readOnly
+            data-testid={testId}
+            style={{ ...visuallyHiddenStyles, accentColor: theme.colors.accent }}
+          />
+        )}
         <Box>
           <Typography
-            component="label"
-            htmlFor={`openrouter-${value}`}
+            {...(isInConnectionCard
+              ? {}
+              : { component: "label" as const, htmlFor: `openrouter-${value}` })}
             sx={{
               fontWeight: 600,
               color: theme.colors.textPrimary,
@@ -213,7 +224,11 @@ export function OpenRouterConnect({
           </Typography>
         </Box>
       </Stack>
-      <Box sx={{ pl: 4, fontSize: "0.9rem", color: theme.colors.textPrimary }}>{content}</Box>
+      <Box
+        sx={{ pl: isInConnectionCard ? 0 : 4, fontSize: "0.9rem", color: theme.colors.textPrimary }}
+      >
+        {content}
+      </Box>
     </Box>
   );
 

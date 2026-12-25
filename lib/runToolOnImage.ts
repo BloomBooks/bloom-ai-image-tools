@@ -7,6 +7,8 @@ import {
   ToolDefinition,
 } from "../types";
 import {
+  buildInputImageRoster,
+  describeTooManyInputImages,
   editImage,
   generateText,
   ImageConfig,
@@ -15,6 +17,8 @@ import {
 } from "../services/openRouterService";
 import { BREAK_COMIC_CAPTIONS_PROMPT, BREAK_COMIC_TEXT_MODEL } from "./breakComic";
 import { canUseLocalDummyModelWithoutApiKey } from "./localModels";
+import { type ISubscriptionHost, SubscriptionError } from "./subscriptionHost";
+import { getSubscriptionModel, type SubscriptionModelInfo } from "./subscriptionModels";
 import { resolveToolQuality, resolveToolReasoningLevel } from "./modelsCatalog";
 import { removeBackgroundFromImage } from "./backgroundRemoval";
 import { applyPostProcessingPipeline } from "./postProcessing";
@@ -84,6 +88,8 @@ export interface RunToolOnImageArgs {
   generationTiming: GenerationTimingState;
   /** OpenRouter key to use for network calls; unused for local-only tools (remove_background). */
   resolvedApiKey: string | undefined;
+  /** Makes the image when the tool's model is one that the person's own plan pays for. */
+  subscriptionHost?: ISubscriptionHost | null;
   /**
    * True in E2E, where an env-provided key means the model id should come from
    * the dev server's env rather than the UI's per-tool model selection.
@@ -151,6 +157,7 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     qualityByTool,
     generationTiming,
     resolvedApiKey,
+    subscriptionHost,
     useEnvDefaultModelId,
     signal,
     onProgressStart,
@@ -259,9 +266,10 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
           autoSizeResolution ?? targetImageResolution,
           toolModel?.supportedAspectRatios,
         )}`;
+  const subscriptionModel = getSubscriptionModel(toolModel?.id);
   const modelTimingKey = usesLocalBackgroundRemoval
     ? "local-background-removal"
-    : useEnvDefaultModelId
+    : useEnvDefaultModelId && !subscriptionModel
       ? "default-image-model"
       : toolModel?.id || "default-image-model";
   const promptDurationKey = createPromptDurationKey(tool.id, modelTimingKey, prompt);
@@ -304,6 +312,44 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
       model,
       generationText,
       reasoningLevelForRequest,
+      prompt,
+      promptDurationKey,
+      toolDurationKey,
+      requestedSize,
+      targetImageResolution,
+      progressStartedAt,
+      shouldRefreshCredits: false,
+    };
+  }
+
+  if (subscriptionModel) {
+    const progressStartedAt = getNowMs();
+    onProgressStart(
+      resolveEstimatedDurationMs(generationTiming, promptDurationKey, toolDurationKey),
+    );
+    const roster = buildInputImageRoster(sourceImages.length, imageLabels, targetImageData ? 1 : 0);
+    const imageData = await makeImageWithSubscription(subscriptionHost, subscriptionModel, {
+      prompt: roster ? `${roster}\n\n${prompt}` : prompt,
+      images: sourceImages,
+      editImageCount: targetImageData ? 1 : 0,
+      aspectRatio: plan.shapeLeftToModel
+        ? undefined
+        : resolveAspectRatioValue(
+            requestedAspectRatio,
+            autoSizeResolution ?? targetImageResolution,
+            subscriptionModel.supportedAspectRatios,
+          ),
+      signal,
+    });
+    processedImageData = await applyPostProcessingPipeline(imageData, tool.postProcessingFunctions);
+    return {
+      processedImageData,
+      processedImages: [processedImageData],
+      durationMs: getNowMs() - progressStartedAt,
+      cost: 0,
+      model: subscriptionModel.id,
+      generationText: null,
+      reasoningLevelForRequest: null,
       prompt,
       promptDurationKey,
       toolDurationKey,
@@ -469,5 +515,41 @@ export async function runToolOnImage(args: RunToolOnImageArgs): Promise<RunToolO
     shouldRefreshCredits: !canRunWithoutApiKey,
   };
 }
+
+/** One request to the person's own plan. Nothing here asks again after a failure. */
+const makeImageWithSubscription = async (
+  host: ISubscriptionHost | null | undefined,
+  model: SubscriptionModelInfo,
+  request: {
+    prompt: string;
+    images: string[];
+    editImageCount: number;
+    aspectRatio: string | undefined;
+    signal: AbortSignal;
+  },
+): Promise<string> => {
+  const providerId = model.subscriptionProvider;
+  if (!host) {
+    throw new SubscriptionError(providerId, {
+      code: "not-installed",
+      message: `${model.name} is not available here.`,
+    });
+  }
+  const tooMany = describeTooManyInputImages(
+    model.id,
+    request.images.length,
+    request.editImageCount,
+  );
+  if (tooMany) throw new SubscriptionError(providerId, { code: "bad-input", message: tooMany });
+  return host.makeImage(
+    {
+      providerId,
+      prompt: request.prompt,
+      images: request.images,
+      aspectRatio: request.aspectRatio,
+    },
+    { signal: request.signal },
+  );
+};
 
 const getNowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now());

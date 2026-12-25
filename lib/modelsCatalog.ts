@@ -22,6 +22,7 @@ import {
   snapToOpenAiImageSize,
 } from "./imageSizes";
 import type { TokenPricing } from "./imageCostEstimate";
+import { getPlanInUse, getSubscriptionModel, SUBSCRIPTION_MODELS } from "./subscriptionModels";
 
 export const MODEL_CATALOG: ModelInfo[] = (() => {
   try {
@@ -39,7 +40,7 @@ export const DEFAULT_MODEL: ModelInfo | null =
 export const getModelInfoById = (modelId: string | null | undefined) => {
   const id = (modelId || "").trim();
   if (!id) return null;
-  return MODEL_CATALOG.find((model) => model.id === id) || null;
+  return MODEL_CATALOG.find((model) => model.id === id) || getSubscriptionModel(id);
 };
 
 export const getModelNameById = (modelId: string | null | undefined) => {
@@ -344,6 +345,14 @@ const getAllowedModelIds = (tool: ToolDefinition): string[] => {
     seen.add(id);
     ids.push(id);
   });
+  // On a plan there is only that plan's model, and only for a tool that allows its family. Not
+  // the dummy either: a tool left on it would then make no real images on the plan.
+  const plan = getPlanInUse();
+  if (plan) {
+    return SUBSCRIPTION_MODELS.filter(
+      (model) => model.subscriptionProvider === plan && ids.includes(model.sameFamilyAs),
+    ).map((model) => model.id);
+  }
   // The dummy model is only present in the catalog on localhost (see
   // withLocalModels). Where it exists AND developer tools are enabled
   // (standalone dev, or a host that opted in via showDeveloperTools), offer it
@@ -388,6 +397,9 @@ export const getToolModelOptions = (tool: ToolDefinition): ModelInfo[] => {
     .filter((model): model is ModelInfo => model !== null);
 };
 
+/** Every model with text for translators: the catalog's, and those that a plan pays for. */
+export const ALL_MODELS: readonly ModelInfo[] = [...MODEL_CATALOG, ...SUBSCRIPTION_MODELS];
+
 /** The model that replaced `modelId` (its `replaces` names it), or `modelId` itself. */
 export const currentModelId = (modelId: string): string =>
   MODEL_CATALOG.find((model) => model.replaces?.includes(modelId))?.id ?? modelId;
@@ -412,7 +424,8 @@ export const normalizeModelByTool = (value: unknown): Record<string, string> => 
 /**
  * The model a tool should run on: the user's persisted choice when it's still a
  * valid option, otherwise the first recommended model, otherwise the first
- * option, otherwise the catalog default.
+ * option, otherwise the catalog default. On a plan that has no model for the tool, "": the tool
+ * cannot run, and must not fall back to a model that OpenRouter charges for.
  */
 export const resolveToolModelId = (
   tool: ToolDefinition,
@@ -431,7 +444,7 @@ export const resolveToolModelId = (
   if (optionIds.length) {
     return optionIds[0];
   }
-  return DEFAULT_MODEL?.id ?? "";
+  return getPlanInUse() ? "" : (DEFAULT_MODEL?.id ?? "");
 };
 
 /**

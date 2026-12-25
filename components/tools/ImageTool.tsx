@@ -134,6 +134,11 @@ interface ToolPanelProps {
   isAuthenticated: boolean;
   /** Look-around mode: the tools are all on show, but none of them can be run. */
   playgroundMode?: boolean;
+  /** Why the connection that the person chose cannot run a tool, in words for them; null when it
+   *  can. Such a tool does not run at all: never on a connection that was not chosen. */
+  describeConnectionProblem?: (tool: ToolDefinition) => string | null;
+  /** Opens the settings, where the connection is chosen. */
+  onOpenSettings?: () => void;
   modelByTool: Record<string, string>;
   reasoningByTool: Record<string, ModelReasoningLevel>;
   qualityByTool: Record<string, ModelImageQuality>;
@@ -447,6 +452,8 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
   targetImageSuggestedTarget,
   isAuthenticated,
   playgroundMode = false,
+  describeConnectionProblem,
+  onOpenSettings,
   modelByTool,
   reasoningByTool,
   qualityByTool,
@@ -842,6 +849,26 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
         );
       }
 
+      if (
+        toolModel?.choosesOutputSize &&
+        (param.type === "size" || param.type === "target-resolution")
+      ) {
+        return (
+          <Typography
+            key={param.name}
+            variant="body2"
+            data-testid="model-chooses-size"
+            sx={{ color: theme.colors.textSecondary }}
+          >
+            {l10n(
+              "AiImageEditor.Plan.ChoosesSize",
+              "{0} decides how large the image is, usually 1000 to 1700 pixels on the long side.",
+              toolModel.name,
+            )}
+          </Typography>
+        );
+      }
+
       if (param.type === "size") {
         // The size menu says how many pixels, never what shape. Inside Bloom
         // its first entry is the image container's own size, and the default;
@@ -1151,7 +1178,9 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
     // Look-around mode blocks every run; needing an OpenRouter account blocks only the
     // tools whose run would reach it.
     const blockedByPlaygroundMode = !!playgroundMode;
-    const requiresOpenRouter = toolRunCallsOpenRouter(tool, resolveToolModelId(tool, modelByTool));
+    const toolModelId = resolveToolModelId(tool, modelByTool);
+    const requiresOpenRouter = toolRunCallsOpenRouter(tool, toolModelId);
+    const connectionProblem = isSelected ? (describeConnectionProblem?.(tool) ?? null) : null;
     const referenceConstraints = getReferenceConstraints(tool.referenceImages);
     const needsReference = referenceConstraints.min > referenceImageCount;
     const needsTarget = toolRequiresEditImage(tool) && !hasTargetImage && !isBatchModeForTool;
@@ -1177,6 +1206,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
       isProcessing ||
       blockedByPlaygroundMode ||
       (requiresOpenRouter && !isAuthenticated) ||
+      !!connectionProblem ||
       needsTarget ||
       needsReference ||
       requiresDescriptionOrReference ||
@@ -1211,7 +1241,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
           transition: "all 0.2s ease",
         }}
       >
-        {isSelected && !tool.localOnly && (
+        {isSelected && !tool.localOnly && resolveToolModelId(tool, modelByTool) && (
           <Box sx={{ position: "absolute", top: 14, right: 10, zIndex: 2 }}>
             <ToolModelPicker
               tool={tool}
@@ -1320,7 +1350,21 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
               })()}
 
               <Stack spacing={1.5}>
-                {needsTarget && !isProcessing ? (
+                {connectionProblem && !isProcessing ? (
+                  // First, because nothing else that the person does here would help.
+                  <Stack spacing={1} alignItems="center" data-testid="connection-problem">
+                    <Typography
+                      role="status"
+                      variant="body2"
+                      sx={{ textAlign: "center", color: theme.colors.textPrimary }}
+                    >
+                      {connectionProblem}
+                    </Typography>
+                    <Button variant="outlined" size="small" onClick={onOpenSettings}>
+                      {l10n("AiImageEditor.Connection.OpenSettings", "Open settings")}
+                    </Button>
+                  </Stack>
+                ) : needsTarget && !isProcessing ? (
                   // When there's no image to edit yet, replace the action
                   // button entirely with the prompt (and a real arrow pointing
                   // at the image panel) rather than showing a disabled button.

@@ -545,7 +545,7 @@ const run = async (
     images.map((image) => image.source.id),
     runOne,
     {
-      ...getGenerationPoolPolicy(),
+      ...getGenerationPoolPolicy(toolModel.id),
       signal,
       wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     },

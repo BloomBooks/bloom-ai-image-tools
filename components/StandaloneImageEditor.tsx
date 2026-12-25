@@ -12,6 +12,7 @@
 import React, { useMemo } from "react";
 import { ImageToolsWorkspace } from "./ImageToolsWorkspace";
 import { createBrowserImageToolsPersistence } from "../services/persistence/browserPersistence";
+import type { ISubscriptionHost } from "../lib/subscriptionHost";
 import retroFuturism from "../assets/art-styles/retro-futurism.png";
 import watercolorDream from "../assets/art-styles/watercolor-dream.png";
 import paperCutCollage from "../assets/art-styles/paper-cut-collage.png";
@@ -23,11 +24,14 @@ interface StandaloneImageEditorProps {
   // images + show the Book Images strip). Off by default so the public demo
   // stays free of Bloom-only UI.
   bloomFeatures?: boolean;
+  /** Makes images with the person's own plan; see ImageToolsWorkspaceProps. */
+  subscriptionHost?: ISubscriptionHost | null;
 }
 
 export const StandaloneImageEditor: React.FC<StandaloneImageEditorProps> = ({
   envApiKey = "",
   bloomFeatures = false,
+  subscriptionHost,
 }) => {
   const persistence = useMemo(() => createBrowserImageToolsPersistence(), []);
   const bookImages = useMemo(
@@ -40,6 +44,7 @@ export const StandaloneImageEditor: React.FC<StandaloneImageEditorProps> = ({
     <ImageToolsWorkspace
       persistence={persistence}
       envApiKey={envApiKey}
+      subscriptionHost={subscriptionHost}
       bookImageUrls={bookImages}
       bookImagesStripMode="editable"
       thumbnailStripConfigOverrides={

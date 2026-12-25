@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Images can be made with a ChatGPT or Google plan that the person already has
+
+  A host that gives `ImageToolsWorkspace` a `subscriptionHost` (`ISubscriptionHost`) lets the
+  editor make images through OpenAI's Codex program or Google's Antigravity program, beside
+  OpenRouter. In the settings the person then chooses one connection for all the tools: the
+  ChatGPT plan, the Google plan or OpenRouter. Each has a card that leads through setting it up
+  (which for Antigravity includes installing it). Only the chosen connection is ever used: a tool
+  that it has no engine for does not run, and says so. Before any choice, it is OpenRouter when
+  there is a key, and otherwise a plan that is ready. A plan's card names the account that is
+  signed in, and the header shows what is left of the plan's limits, where the provider reports
+  them. The choice is kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a host; it runs the programs on
+  the developer's computer, and `BLOOM_AI_PLANS=off` turns that off. Without a `subscriptionHost`,
+  nothing changes. New localization IDs: those that start with `AiImageEditor.Plan.` or
+  `AiImageEditor.Connection.`, `AiImageEditor.Welcome.Plans`, and the descriptions of the two new
+  models.
+
+- The header's label "AI image generator credits" is now "OpenRouter Credits"
+
+  Since images can also come from a plan, the old label no longer said whose credits it meant. The
+  new label has a new localization ID, `AiImageEditor.Credits.OpenRouterCredits`, so that no
+  translation of the old label is shown for it. The editor no longer asks for
+  `AiImageEditor.Credits.Label`.
+
 - A host can run the tools without showing the editor
 
   Loaded with `?mode=bloom-headless`, the app shows no interface and puts

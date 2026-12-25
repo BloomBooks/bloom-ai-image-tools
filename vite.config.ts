@@ -3,6 +3,7 @@ import * as fs from "fs";
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import { modelEvalsManagerPlugin } from "./tests/model-evals/manager/server/plugin.ts";
+import { subscriptionsPlugin } from "./vite-plugins/subscriptions/plugin.ts";
 
 const json5RawPlugin = () => ({
   name: "json5-raw-loader",
@@ -171,6 +172,7 @@ export default defineConfig({
       "services/**/__tests__/**/*.test.ts",
       // Named .vitest.ts because Playwright (testDir "tests") runs every *.test.ts it finds.
       "tests/model-evals/manager/**/*.vitest.ts",
+      "vite-plugins/**/__tests__/**/*.test.ts",
     ],
   },
   base: basePath,
@@ -180,7 +182,14 @@ export default defineConfig({
     open: true,
   },
   // modelEvalsManagerPlugin serves the dev-only Model Evals Manager at /model-evals.
-  plugins: [json5RawPlugin(), react(), artStyleThumbnailPlugin(), modelEvalsManagerPlugin()],
+  // subscriptionsPlugin lets the page in `vp dev` use a ChatGPT or Google plan.
+  plugins: [
+    json5RawPlugin(),
+    react(),
+    artStyleThumbnailPlugin(),
+    modelEvalsManagerPlugin(),
+    subscriptionsPlugin(),
+  ],
   define: {
     "process.env.E2E_OPENROUTER_API_KEY": JSON.stringify(e2eApiKey),
     __APP_VERSION__: JSON.stringify(appVersion),

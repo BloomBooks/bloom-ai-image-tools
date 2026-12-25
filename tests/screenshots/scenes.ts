@@ -356,7 +356,7 @@ export const SCENES: Scene[] = [
     setup: connectWithTestKey,
     after: async (page, capture) => {
       // The meter's figures live in its tooltip.
-      await page.getByText("AI image generator credits").hover();
+      await page.getByText("OpenRouter Credits", { exact: true }).hover();
       await expect(page.locator("[data-role='credits-tooltip']")).toHaveCSS("opacity", "1");
       await capture("credits-tooltip");
       await page.mouse.move(640, 400);

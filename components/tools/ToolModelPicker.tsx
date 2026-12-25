@@ -37,6 +37,8 @@ import { formatCost } from "../../lib/formatters";
 import { theme } from "../../themes";
 import { L10nFunc, useL10n } from "../../lib/localization";
 import { modelBadge, modelDescription } from "../../lib/modelStrings";
+import { getSubscriptionModel } from "../../lib/subscriptionModels";
+import { PLAN_NAMES } from "../describeSubscriptionError";
 
 interface ToolModelPickerProps {
   tool: ToolDefinition;
@@ -136,6 +138,18 @@ const describePrice = (
     );
   }
   return pricing ?? "";
+};
+
+/** The price line for a model that the person's own plan pays for; null for any other model. */
+const describePlan = (
+  l10n: L10nFunc,
+  modelId: string,
+  stats: MeasuredStats | null,
+): string | null => {
+  const provider = getSubscriptionModel(modelId)?.subscriptionProvider;
+  if (!provider) return null;
+  const duration = stats && stats.durationMs > 0 ? `, ~${formatDuration(stats.durationMs)}` : "";
+  return l10n("AiImageEditor.Plan.Uses", "Uses your {0} plan{1}", PLAN_NAMES[provider], duration);
 };
 
 export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
@@ -245,6 +259,7 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
             <MenuItem
               key={model.id}
               selected={model.id === selectedId}
+              data-testid={`model-option-${model.id}`}
               onClick={() => {
                 onModelChange(model.id);
                 setAnchorEl(null);
@@ -288,13 +303,16 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
                       )}
                     </Stack>
                   }
-                  secondary={describePrice(
-                    l10n,
-                    estimateRunCostUsd?.(model.id) ?? null,
-                    stats,
-                    model.pricing,
-                    getPricePerImageUsd(model, sizeToken) ?? undefined,
-                  )}
+                  secondary={
+                    describePlan(l10n, model.id, stats) ??
+                    describePrice(
+                      l10n,
+                      estimateRunCostUsd?.(model.id) ?? null,
+                      stats,
+                      model.pricing,
+                      getPricePerImageUsd(model, sizeToken) ?? undefined,
+                    )
+                  }
                 />
               </Tooltip>
             </MenuItem>

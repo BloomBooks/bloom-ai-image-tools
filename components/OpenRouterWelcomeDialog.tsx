@@ -7,12 +7,15 @@ import { interpolateJsx, useL10n } from "../lib/localization";
 
 interface OpenRouterWelcomeDialogProps {
   isOpen: boolean;
+  /** The host can also make images with a plan that the person already has. */
+  offersPlans?: boolean;
   onConnect: () => void;
   onDismiss: () => void;
 }
 
 export function OpenRouterWelcomeDialog({
   isOpen,
+  offersPlans = false,
   onConnect,
   onDismiss,
 }: OpenRouterWelcomeDialogProps) {
@@ -39,23 +42,37 @@ export function OpenRouterWelcomeDialog({
               {l10n("AiImageEditor.Welcome.Title", "Connect to generate images")}
             </Typography>
 
-            <Typography variant="body1" sx={{ color: theme.colors.textSecondary, lineHeight: 1.7 }}>
-              {interpolateJsx(
-                l10n(
-                  "AiImageEditor.Welcome.Explanation",
-                  "Bloom AI Image Tools creates images using AI models from Google and other providers. These models charge per image — you pay for them through {0}, a service that lets you pre-load credits and use them across providers. Credits start at $5 — enough for roughly 25–50 images — and are only spent when you generate images. There's no subscription.",
-                ),
-                [
-                  <Box
-                    key="openrouter"
-                    component="span"
-                    sx={{ color: theme.colors.textPrimary, fontWeight: 600 }}
-                  >
-                    OpenRouter
-                  </Box>,
-                ],
-              )}
-            </Typography>
+            {offersPlans && (
+              <Typography
+                variant="body1"
+                sx={{ color: theme.colors.textSecondary, lineHeight: 1.7 }}
+              >
+                {l10n(
+                  "AiImageEditor.Welcome.Plans",
+                  "You can make images with a ChatGPT or Google plan that you already have, or pay for each image through OpenRouter.",
+                )}
+                <Typography
+                  variant="body1"
+                  sx={{ color: theme.colors.textSecondary, lineHeight: 1.7 }}
+                >
+                  {interpolateJsx(
+                    l10n(
+                      "AiImageEditor.Welcome.Explanation",
+                      "Bloom AI Image Tools creates images using AI models from Google and other providers. These models charge per image — you pay for them through {0}, a service that lets you pre-load credits and use them across providers. Credits start at $5 — enough for roughly 25–50 images — and are only spent when you generate images. There's no subscription.",
+                    ),
+                    [
+                      <Box
+                        key="openrouter"
+                        component="span"
+                        sx={{ color: theme.colors.textPrimary, fontWeight: 600 }}
+                      >
+                        OpenRouter
+                      </Box>,
+                    ],
+                  )}
+                </Typography>
+              </Typography>
+            )}
 
             <Typography variant="body2" sx={{ color: theme.colors.textMuted, lineHeight: 1.6 }}>
               {l10n(

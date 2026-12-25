@@ -17,6 +17,7 @@ import { IMAGE_TOOLS_FS_IMAGES_DIR } from "../services/persistence/constants";
 import openRouterIcon from "../assets/openrouter.svg";
 import { Icon, Icons } from "./Icons";
 import { OpenRouterConnect } from "./OpenRouterConnect";
+import { ConnectionChoice, type ConnectionChoiceProps } from "./ConnectionChoice";
 import { useBrandedDarkTheme } from "./materialUITheme";
 import { theme as appTheme } from "../themes";
 import { interpolateJsx, useL10n } from "../lib/localization";
@@ -49,6 +50,9 @@ interface AIImageToolsSettingsDialogProps {
   isOpen: boolean;
   onClose: () => void;
   openRouter: OpenRouterSectionProps;
+  /** The choice between OpenRouter and the person's own plans. Omitted when the host cannot use
+   *  plans, in which case there is only OpenRouter. */
+  connections?: Omit<ConnectionChoiceProps, "onOpenExternalUrl">;
   /** History-storage section config. Omitted when the host (e.g. Bloom) supplies its
    *  own history mechanism, in which case the section is not shown at all. */
   history?: HistorySectionProps;
@@ -93,11 +97,27 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
   isOpen,
   onClose,
   openRouter,
+  connections,
   history,
 }) => {
   const darkTheme = useBrandedDarkTheme();
   const l10n = useL10n();
   const folderPath = history ? folderPathFromName(history.directoryName) : null;
+  const openRouterConnect = (
+    <OpenRouterConnect
+      isAuthenticated={openRouter.isAuthenticated}
+      isLoading={openRouter.isLoading}
+      usingEnvKey={openRouter.usingEnvKey}
+      authMethod={openRouter.authMethod}
+      apiKeyPreview={openRouter.apiKeyPreview}
+      onConnect={openRouter.onConnect}
+      onDisconnect={openRouter.onDisconnect}
+      onProvideKey={openRouter.onProvideKey}
+      onOpenExternalUrl={openRouter.onOpenExternalUrl}
+      playgroundMode={openRouter.playgroundMode}
+      isInConnectionCard={Boolean(connections)}
+    />
+  );
   const historyLoadingLabel = history?.isLoading
     ? l10n("AiImageEditor.Settings.Working", "Working...")
     : undefined;
@@ -167,12 +187,14 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
             >
               <Stack spacing={2}>
                 <Stack direction="row" spacing={2} alignItems="center">
-                  <Box
-                    component="img"
-                    src={openRouterIcon}
-                    alt="OpenRouter"
-                    sx={{ width: 24, height: 24 }}
-                  />
+                  {!connections && (
+                    <Box
+                      component="img"
+                      src={openRouterIcon}
+                      alt="OpenRouter"
+                      sx={{ width: 24, height: 24 }}
+                    />
+                  )}
                   <Typography id="openrouter-section-title" variant="subtitle1" fontWeight={600}>
                     {l10n(
                       "AiImageEditor.Settings.ConnectionSection",
@@ -181,22 +203,17 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
                   </Typography>
                 </Stack>
 
-                <Box sx={nestedCardStyles}>
-                  <Stack spacing={2}>
-                    <OpenRouterConnect
-                      isAuthenticated={openRouter.isAuthenticated}
-                      isLoading={openRouter.isLoading}
-                      usingEnvKey={openRouter.usingEnvKey}
-                      authMethod={openRouter.authMethod}
-                      apiKeyPreview={openRouter.apiKeyPreview}
-                      onConnect={openRouter.onConnect}
-                      onDisconnect={openRouter.onDisconnect}
-                      onProvideKey={openRouter.onProvideKey}
-                      onOpenExternalUrl={openRouter.onOpenExternalUrl}
-                      playgroundMode={openRouter.playgroundMode}
-                    />
-                  </Stack>
-                </Box>
+                {connections ? (
+                  <ConnectionChoice
+                    {...connections}
+                    onOpenExternalUrl={openRouter.onOpenExternalUrl}
+                    openRouter={openRouterConnect}
+                  />
+                ) : (
+                  <Box sx={nestedCardStyles}>
+                    <Stack spacing={2}>{openRouterConnect}</Stack>
+                  </Box>
+                )}
               </Stack>
             </Paper>
 

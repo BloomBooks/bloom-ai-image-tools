@@ -24,10 +24,22 @@ import { HeadlessHost } from "./components/HeadlessHost";
 import { BloomHostHarness } from "./components/BloomHostHarness";
 import { createIframeBloomHostBridge } from "./services/host/BloomHostBridge";
 import { StandaloneImageEditor } from "./components/StandaloneImageEditor";
+import { createHttpSubscriptionHost, DEV_SUBSCRIPTIONS_PATH } from "./lib/httpSubscriptionHost";
+import { isLocalhostHostname } from "./lib/localModels";
 import { seedHistory } from "./dev/seedHistory";
 // import ThemeTuner from "./dev/ThemeTuner";
 
 const ENV_API_KEY = (process.env.E2E_OPENROUTER_API_KEY || "").trim();
+
+// The dev server can run the programs behind a ChatGPT or Google plan, for a page on the same
+// computer (vite-plugins/subscriptions). A build has no such server, and so offers no plans.
+const devSubscriptionHost =
+  import.meta.env.DEV &&
+  import.meta.env.VITE_DEV_SERVER_RUNS_PLANS &&
+  typeof window !== "undefined" &&
+  isLocalhostHostname(window.location.hostname)
+    ? createHttpSubscriptionHost(DEV_SUBSCRIPTIONS_PATH)
+    : null;
 
 const getEnvApiKey = (): string => {
   if (!ENV_API_KEY) return "";
@@ -119,7 +131,7 @@ export default function App() {
   return (
     <>
       {isBloomHarness ? (
-        <BloomHostHarness />
+        <BloomHostHarness subscriptionHost={devSubscriptionHost} />
       ) : bloomBridge ? (
         <BloomHostedImageEditor
           bridge={bloomBridge}
@@ -128,7 +140,11 @@ export default function App() {
           getUiLanguageId={() => bloomBridge.getUiLanguageId()}
         />
       ) : (
-        <StandaloneImageEditor envApiKey={envApiKey} bloomFeatures={standaloneBloomFeatures} />
+        <StandaloneImageEditor
+          envApiKey={envApiKey}
+          bloomFeatures={standaloneBloomFeatures}
+          subscriptionHost={devSubscriptionHost}
+        />
       )}
       {import.meta.env.DEV && <DragTimingOverlay />}
       {/* {import.meta.env.DEV && <ThemeTuner />} */}

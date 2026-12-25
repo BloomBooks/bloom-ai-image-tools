@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { Box, Button, Stack, Tooltip, Typography } from "@mui/material";
+import { Box, Button, Stack, Tooltip } from "@mui/material";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { keyframes } from "@emotion/react";
 import { NoSpendingLimitWarning, OPENROUTER_ACCOUNT_URL } from "./NoSpendingLimitWarning";
 import { useL10n } from "../lib/localization";
+import { CreditsMeter, showCreditsMeterDetails } from "./CreditsMeter";
 
 const OPENROUTER_CREDITS_URL = "https://openrouter.ai/settings/credits";
 const wiggle = keyframes`
@@ -155,82 +156,23 @@ export function OpenRouterCreditsHeader({
           onOpenExternalUrl(OPENROUTER_CREDITS_URL);
         }}
         sx={{
-          position: "relative",
-          textAlign: "right",
-          lineHeight: 1.2,
           cursor: "pointer",
           outline: "none",
           textDecoration: "none",
           color: "inherit",
-          "&:hover [data-role='credits-tooltip'], &:focus-within [data-role='credits-tooltip']": {
-            opacity: 1,
-          },
+          ...showCreditsMeterDetails,
         }}
       >
-        <Typography
-          variant="caption"
-          sx={{
-            fontWeight: 600,
-            letterSpacing: "0.08em",
-            textTransform: "uppercase",
-            color: creditsLabelColor,
-            display: "block",
-          }}
-        >
-          {l10n("AiImageEditor.Credits.Label", "AI image generator credits")}
-        </Typography>
-
-        <Stack spacing={0.75} alignItems="flex-end" mt={0.5}>
-          <Box
-            sx={{
-              width: 160,
-              height: 10,
-              borderRadius: 999,
-              overflow: "hidden",
-              border: `1px solid ${progressBorderColor}`,
-              backgroundColor: progressTrackBackground,
-            }}
-            {...creditsProgressAriaProps}
-          >
-            <Box
-              sx={{
-                height: "100%",
-                borderRadius: 999,
-                transition: "width 200ms ease",
-                backgroundColor: progressFillColor,
-                width: `${Math.max(0, Math.min(100, (creditsProgressFraction ?? 0) * 100))}%`,
-                opacity: creditsProgressFraction !== null ? 1 : 0.35,
-              }}
-            />
-          </Box>
-        </Stack>
-
-        {creditsTooltipLines.length > 0 && (
-          <Box
-            data-role="credits-tooltip"
-            sx={{
-              position: "absolute",
-              top: "calc(100% + 8px)",
-              right: 0,
-              px: 1.25,
-              py: 1,
-              borderRadius: 1,
-              fontSize: "0.75rem",
-              boxShadow: appColors.panelShadow,
-              whiteSpace: "nowrap",
-              transition: "opacity 150ms ease",
-              opacity: 0,
-              pointerEvents: "none",
-              border: `1px solid ${progressBorderColor}`,
-              backgroundColor: appColors.surface,
-              color: appColors.textPrimary,
-            }}
-          >
-            {creditsTooltipLines.map((line, index) => (
-              <div key={`credits-tooltip-${index}`}>{line}</div>
-            ))}
-          </Box>
-        )}
+        <CreditsMeter
+          label={l10n("AiImageEditor.Credits.OpenRouterCredits", "OpenRouter Credits")}
+          labelColor={creditsLabelColor}
+          fractionLeft={creditsProgressFraction}
+          progressProps={creditsProgressAriaProps}
+          borderColor={progressBorderColor}
+          trackBackground={progressTrackBackground}
+          fillColor={progressFillColor}
+          tooltipLines={creditsTooltipLines}
+        />
       </Box>
     </Stack>
   );

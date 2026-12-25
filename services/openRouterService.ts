@@ -892,6 +892,25 @@ function throwOpenRouterHttpError(
   });
 }
 
+/** What to tell the person when a run has more input images than its model takes; else null. */
+export const describeTooManyInputImages = (
+  modelId: string,
+  imageCount: number,
+  editImageCount = 0,
+): string | null => {
+  const maximum = getMaxInputImagesForModel(modelId);
+  if (maximum === null || imageCount <= maximum) return null;
+  const editCount = Math.min(editImageCount, imageCount);
+  const counted =
+    editCount > 0
+      ? `${imageCount} (the image being edited plus ${imageCount - editCount} references)`
+      : `${imageCount}`;
+  return (
+    `${getModelNameById(modelId) || modelId} takes at most ${maximum} input images ` +
+    `in one request, and this run has ${counted}. Remove some reference images and try again.`
+  );
+};
+
 /**
  * A numbered roster of the input images, to go at the top of the prompt on
  * both endpoints. Tool prompts refer to it ("the numbered input images listed
@@ -1210,18 +1229,8 @@ export const editImage = async (
 
   // Over the model's input ceiling is a 400 from OpenRouter after the upload,
   // so refuse it here, in words that say what to do about it.
-  const maxInputImages = getMaxInputImagesForModel(modelToUse);
-  if (maxInputImages !== null && images.length > maxInputImages) {
-    const editCount = Math.min(options?.editImageCount ?? 0, images.length);
-    const counted =
-      editCount > 0
-        ? `${images.length} (the image being edited plus ${images.length - editCount} references)`
-        : `${images.length}`;
-    throw new Error(
-      `${getModelNameById(modelToUse) || modelToUse} takes at most ${maxInputImages} input images ` +
-        `in one request, and this run has ${counted}. Remove some reference images and try again.`,
-    );
-  }
+  const tooMany = describeTooManyInputImages(modelToUse, images.length, options?.editImageCount);
+  if (tooMany) throw new Error(tooMany);
 
   // Tool prompts refer to "the numbered input images listed above", so the
   // roster goes on the prompt for both endpoints, before the route is chosen.

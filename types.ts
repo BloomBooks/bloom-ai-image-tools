@@ -184,6 +184,11 @@ export interface ModelInfo {
    * that shape, moving everything in it.
    */
   keepsSourceShape?: boolean;
+  /**
+   * The model takes no size of any kind and decides how large its images are. The run then
+   * asks for none, and the tools show no size control.
+   */
+  choosesOutputSize?: boolean;
   supportedAspectRatios?: string[];
   /**
    * Highest `image_config.image_size` tier this model accepts. A request above

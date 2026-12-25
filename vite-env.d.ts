@@ -3,6 +3,11 @@
 /** The package version, baked in at build time (see vite.config.ts). */
 declare const __APP_VERSION__: string;
 
+interface ImportMetaEnv {
+  /** Set by the dev server when it answers for ISubscriptionHost (vite-plugins/subscriptions). */
+  readonly VITE_DEV_SERVER_RUNS_PLANS?: boolean;
+}
+
 declare module "*.json5" {
   const content: string;
   export default content;

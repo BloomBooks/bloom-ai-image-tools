@@ -607,6 +607,23 @@ for (const withPlans of [true, false]) {
   });
 }
 
+test("forgetting a key that was only typed leaves the plan in use", async ({ page, context }) => {
+  const asked = await playOpenRouter(context);
+  await startWith(page, ["installed-agy", "signed-in"]);
+  await openSettings(page);
+  await expectState(page, "google", "ready");
+  await radio(page, "google").check();
+  const input = page.getByLabel("Connect with OpenRouter API key");
+  await input.fill("sk-or-stand-in");
+  await page.getByRole("button", { name: "Forget Key" }).click({ delay: 100 });
+  await expect(input).toHaveValue("");
+  await closeSettingsDialog(page);
+  await expect(page.getByTestId("plan-in-use")).toContainText("Google");
+  await openSettings(page);
+  await expect(radio(page, "google")).toBeChecked();
+  expect(asked.filter((url) => /\/(key|credits)$/.test(url))).toEqual([]);
+});
+
 test('without plans, "Test the Key" works at the first click after a key is typed', async ({
   page,
   context,

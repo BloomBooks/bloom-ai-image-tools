@@ -265,6 +265,9 @@ export function OpenRouterConnect({
               <Button
                 type="button"
                 data-testid="openrouter-clear-key"
+                // Keeps the focus in the field. Losing it would first take a typed key, which also
+                // makes OpenRouter the connection in use.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={handleDisconnect}
                 disabled={playgroundMode}
                 variant="outlined"

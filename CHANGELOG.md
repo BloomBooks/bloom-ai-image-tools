@@ -30,6 +30,12 @@
   An OpenRouter key that is pasted into the empty field is taken at once. Before this change it was
   taken when the field lost the focus, which moved the button being clicked and lost the click.
 
+- Disabled buttons and menus can be seen
+
+  Before this change, a disabled control took its color from the light theme and was nearly black on
+  the dark background, such as "Choose folder" in a browser that has no folder access. It is now
+  grey.
+
 - Coloring Book fills the page with the drawing
 
   Before this change, a picture with plain sky above its characters became a page with a wide blank

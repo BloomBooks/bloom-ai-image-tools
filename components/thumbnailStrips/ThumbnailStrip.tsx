@@ -316,9 +316,6 @@ const BatchTickToggle: React.FC<{
           color: theme.colors.accent,
           opacity: 1,
         },
-        "&.Mui-disabled": {
-          color: theme.colors.textMuted,
-        },
       }}
     />
   );
@@ -438,9 +435,6 @@ const BatchSelectAllToggle: React.FC<{
             "&.Mui-checked": {
               color: theme.colors.accent,
               opacity: 1,
-            },
-            "&.Mui-disabled": {
-              color: theme.colors.textMuted,
             },
           }}
         />

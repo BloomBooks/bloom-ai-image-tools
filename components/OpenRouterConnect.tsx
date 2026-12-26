@@ -254,7 +254,7 @@ export function OpenRouterConnect({
                 disableElevation
                 size="small"
                 startIcon={testState === "testing" ? <CircularProgress size={14} /> : undefined}
-                sx={{ ...kPrimaryButtonStyles, opacity: testState === "testing" ? 0.6 : 1 }}
+                sx={kPrimaryButtonStyles}
               >
                 {testState === "testing"
                   ? l10n("AiImageEditor.OpenRouter.Testing", "Testing…")
@@ -273,7 +273,6 @@ export function OpenRouterConnect({
                 variant="outlined"
                 size="small"
                 sx={{
-                  opacity: playgroundMode ? 0.5 : 1,
                   color: theme.colors.textPrimary,
                   borderColor: theme.colors.border,
                 }}

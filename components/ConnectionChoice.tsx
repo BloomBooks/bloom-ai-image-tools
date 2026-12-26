@@ -144,12 +144,7 @@ export const ConnectionChoice: React.FC<
                   // The chosen one stays enabled when it stops being ready, so that the keyboard
                   // still finds the group.
                   disabled={isBusy || (!isReady && !isChosen)}
-                  control={
-                    <Radio
-                      size="small"
-                      sx={{ "&.Mui-disabled": { color: theme.colors.textMuted, opacity: 0.7 } }}
-                    />
-                  }
+                  control={<Radio size="small" />}
                   label={
                     <Stack direction="row" spacing={1} alignItems="center">
                       {id === "openrouter" && (

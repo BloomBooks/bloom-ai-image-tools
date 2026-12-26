@@ -189,6 +189,11 @@ export function createDarkTheme(brand?: string | null): Theme {
         disabled: kGreyOnDarkColor,
       },
       divider: defaultThemeColors.borderMuted,
+      // Black in lightTheme. createTheme does not work these out again for the dark mode.
+      action: {
+        disabled: derived?.textMuted ?? defaultThemeColors.textMuted,
+        disabledBackground: "rgba(255, 255, 255, 0.12)",
+      },
     },
     shape: {
       borderRadius: 5,
@@ -241,6 +246,10 @@ export function createDarkTheme(brand?: string | null): Theme {
           root: {
             backgroundColor: appTheme.colors.surfaceAlt,
             borderRadius: 12,
+            // Otherwise it gets the color of disabled text, which is brighter than the usual border.
+            "&.Mui-disabled .MuiOutlinedInput-notchedOutline": {
+              borderColor: appTheme.colors.borderMuted,
+            },
           },
           notchedOutline: {
             borderColor: appTheme.colors.border,

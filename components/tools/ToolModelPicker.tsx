@@ -210,9 +210,6 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
             sx={{
               color: showNotRecommended ? "warning.main" : theme.colors.textSecondary,
               "&:hover": { color: theme.colors.textPrimary },
-              // MUI's default disabled color is near-black and vanishes on the
-              // dark tool card — keep a visible faded text color instead.
-              "&.Mui-disabled": { color: theme.colors.textMuted },
             }}
           >
             <TuneOutlinedIcon fontSize="small" />

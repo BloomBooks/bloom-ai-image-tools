@@ -22,6 +22,13 @@ import {
   snapToOpenAiImageSize,
 } from "./imageSizes";
 import type { TokenPricing } from "./imageCostEstimate";
+import {
+  getPlanModel,
+  getSubscriptionModel,
+  SUBSCRIPTION_MODELS,
+  type SubscriptionModelInfo,
+} from "./subscriptionModels";
+import type { SubscriptionProviderId } from "./subscriptionHost";
 
 export const MODEL_CATALOG: ModelInfo[] = (() => {
   try {
@@ -39,7 +46,7 @@ export const DEFAULT_MODEL: ModelInfo | null =
 export const getModelInfoById = (modelId: string | null | undefined) => {
   const id = (modelId || "").trim();
   if (!id) return null;
-  return MODEL_CATALOG.find((model) => model.id === id) || null;
+  return MODEL_CATALOG.find((model) => model.id === id) || getSubscriptionModel(id);
 };
 
 export const getModelNameById = (modelId: string | null | undefined) => {
@@ -331,10 +338,23 @@ const DEFAULT_TOOL_MODEL_IDS = MODEL_CATALOG.filter(
   (model) => model.id !== LOCAL_DUMMY_MODEL_ID,
 ).map((model) => model.id);
 
+const isFamilyWeak = (tool: ToolDefinition, model: SubscriptionModelInfo) =>
+  Boolean(tool.weakModelIds?.includes(model.sameFamilyAs));
+
+/**
+ * The plan that the person makes images with, or null for OpenRouter. The tools offer that plan's
+ * model and no other, or OpenRouter's models and no plan's.
+ */
+type PlanInUse = SubscriptionProviderId | null;
+
+/** Whether the plan can run this tool, but does its job poorly. */
+export const isPlanWeakAtTool = (tool: ToolDefinition, plan: PlanInUse): boolean =>
+  plan !== null && isFamilyWeak(tool, getPlanModel(plan));
+
 // Raw set of model ids a tool may run on (base list minus disallowed), in base
 // order and limited to ids that exist in the catalog. Unordered with respect to
 // recommendations — getToolModelOptions applies the default-first ordering.
-const getAllowedModelIds = (tool: ToolDefinition): string[] => {
+const getAllowedModelIds = (tool: ToolDefinition, plan: PlanInUse): string[] => {
   const base = tool.modelIds?.length ? tool.modelIds : DEFAULT_TOOL_MODEL_IDS;
   const disallowed = new Set(tool.disallowedModelIds ?? []);
   const seen = new Set<string>();
@@ -344,6 +364,12 @@ const getAllowedModelIds = (tool: ToolDefinition): string[] => {
     seen.add(id);
     ids.push(id);
   });
+  // On a plan there is only that plan's model, and only for a tool that its family can do. Not
+  // the dummy either: a tool left on it would then make no real images on the plan.
+  if (plan) {
+    const model = getPlanModel(plan);
+    return ids.includes(model.sameFamilyAs) || isFamilyWeak(tool, model) ? [model.id] : [];
+  }
   // The dummy model is only present in the catalog on localhost (see
   // withLocalModels). Where it exists AND developer tools are enabled
   // (standalone dev, or a host that opted in via showDeveloperTools), offer it
@@ -361,8 +387,8 @@ const getAllowedModelIds = (tool: ToolDefinition): string[] => {
 };
 
 /** Recommended (ordered) model ids for a tool, limited to its allowed options. */
-export const getRecommendedModelIds = (tool: ToolDefinition): string[] => {
-  const allowed = new Set(getAllowedModelIds(tool));
+export const getRecommendedModelIds = (tool: ToolDefinition, plan: PlanInUse): string[] => {
+  const allowed = new Set(getAllowedModelIds(tool, plan));
   if (tool.recommendedModelIds?.length) {
     return tool.recommendedModelIds.filter((id) => allowed.has(id));
   }
@@ -378,15 +404,18 @@ export const getRecommendedModelIds = (tool: ToolDefinition): string[] => {
  * default-first: the recommended models (in their declared order, so the
  * default comes first) followed by any remaining allowed models.
  */
-export const getToolModelOptions = (tool: ToolDefinition): ModelInfo[] => {
-  const allowedIds = getAllowedModelIds(tool);
-  const recommended = getRecommendedModelIds(tool);
+export const getToolModelOptions = (tool: ToolDefinition, plan: PlanInUse): ModelInfo[] => {
+  const allowedIds = getAllowedModelIds(tool, plan);
+  const recommended = getRecommendedModelIds(tool, plan);
   const recommendedSet = new Set(recommended);
   const orderedIds = [...recommended, ...allowedIds.filter((id) => !recommendedSet.has(id))];
   return orderedIds
     .map((id) => getModelInfoById(id))
     .filter((model): model is ModelInfo => model !== null);
 };
+
+/** Every model with text for translators: the catalog's, and those that a plan pays for. */
+export const ALL_MODELS: readonly ModelInfo[] = [...MODEL_CATALOG, ...SUBSCRIPTION_MODELS];
 
 /** The model that replaced `modelId` (its `replaces` names it), or `modelId` itself. */
 export const currentModelId = (modelId: string): string =>
@@ -412,26 +441,28 @@ export const normalizeModelByTool = (value: unknown): Record<string, string> => 
 /**
  * The model a tool should run on: the user's persisted choice when it's still a
  * valid option, otherwise the first recommended model, otherwise the first
- * option, otherwise the catalog default.
+ * option, otherwise the catalog default. On a plan that has no model for the tool, "": the tool
+ * cannot run, and must not fall back to a model that OpenRouter charges for.
  */
 export const resolveToolModelId = (
   tool: ToolDefinition,
-  modelByTool?: Record<string, string>,
+  modelByTool: Record<string, string>,
+  plan: PlanInUse,
 ): string => {
-  const optionIds = getToolModelOptions(tool).map((model) => model.id);
-  const saved = modelByTool?.[tool.id]?.trim();
+  const optionIds = getToolModelOptions(tool, plan).map((model) => model.id);
+  const saved = modelByTool[tool.id]?.trim();
   const persisted = saved ? currentModelId(saved) : undefined;
   if (persisted && optionIds.includes(persisted)) {
     return persisted;
   }
-  const recommended = getRecommendedModelIds(tool);
+  const recommended = getRecommendedModelIds(tool, plan);
   if (recommended.length) {
     return recommended[0];
   }
   if (optionIds.length) {
     return optionIds[0];
   }
-  return DEFAULT_MODEL?.id ?? "";
+  return plan ? "" : (DEFAULT_MODEL?.id ?? "");
 };
 
 /**

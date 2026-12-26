@@ -32,6 +32,7 @@ import {
 } from "../services/host/BloomHostBridge";
 import { ImageToolsWorkspace } from "./ImageToolsWorkspace";
 import { setHostDeveloperToolsEnabled } from "../lib/localModels";
+import type { ISubscriptionHost } from "../lib/subscriptionHost";
 import { theme } from "../themes";
 import { LocalizationProvider, useL10n } from "../lib/localization";
 import { CLOSE_EVENT } from "../lib/analyticsEvents";
@@ -44,6 +45,8 @@ interface BloomHostedImageEditorProps {
   getLocalizations?: (strings: Record<string, string>) => Promise<Record<string, string>>;
   /** Likewise: which language Bloom's UI is in, for text that is never translated. */
   getUiLanguageId?: () => Promise<string>;
+  /** Makes images with the person's own plan; see ImageToolsWorkspaceProps. */
+  subscriptionHost?: ISubscriptionHost | null;
 }
 
 const BloomHostedImageEditorInner: React.FC<BloomHostedImageEditorProps> = ({
@@ -52,6 +55,7 @@ const BloomHostedImageEditorInner: React.FC<BloomHostedImageEditorProps> = ({
   onCancelComplete,
   getLocalizations,
   getUiLanguageId,
+  subscriptionHost,
 }) => {
   const l10n = useL10n();
   const [initPayload, setInitPayload] = React.useState<IBloomHostInitPayload | null>(null);
@@ -298,6 +302,7 @@ const BloomHostedImageEditorInner: React.FC<BloomHostedImageEditorProps> = ({
         persistence={persistence}
         initialApiKey={initPayload.apiKey || ""}
         playgroundMode={initPayload.playgroundMode ?? false}
+        subscriptionHost={subscriptionHost}
         onCredentialsChange={(creds) => bridge.saveCredentials(creds)}
         onTrackEvent={(event, properties) => bridge.trackEvent(event, properties)}
         onModalOpenChange={(open) => bridge.setModalOpen(open)}

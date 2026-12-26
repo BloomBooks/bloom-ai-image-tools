@@ -128,7 +128,9 @@ export const OPENROUTER_TEST_KEY = process.env.BLOOM_OPENROUTER_KEY_FOR_PLAYWRIG
 export async function connectWithTestKey(page: Page) {
   await setOpenRouterApiKey(page, OPENROUTER_TEST_KEY);
   // The header's credits meter appears once the balance has been fetched.
-  await expect(page.getByText("AI image generator credits")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("OpenRouter Credits", { exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
 }
 
 /** Show the key field as dots: the screenshot goes to Crowdin, and the key is a secret. */

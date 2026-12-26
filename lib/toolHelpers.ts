@@ -7,6 +7,7 @@ import {
   MATCH_IMAGE_ASPECT_RATIO,
 } from "./aspectRatios";
 import { LOCAL_DUMMY_MODEL_ID } from "./localModels";
+import { getSubscriptionModel } from "./subscriptionModels";
 
 export type ReferenceMode = ToolDefinition["referenceImages"];
 
@@ -123,16 +124,21 @@ export const toolRequiresReferenceImage = (tool: ToolDefinition | null): boolean
 export const toolSupportsBatch = (tool: ToolDefinition | null | undefined): boolean =>
   Boolean(tool?.allowBatch);
 
+/** Whether the tool does its work in the browser, so that it needs no connection and no model. */
+export const toolRunsInBrowser = (tool: ToolDefinition): boolean =>
+  Boolean(tool.localOnly) || tool.id === "remove_background";
+
 /**
  * Whether running this tool on this model would send a request to OpenRouter, and so
  * cost the user money. False for the tools that run in the browser (background removal,
- * PDF import) and for the local dummy model.
+ * PDF import), for the local dummy model, and for a model that the person's own plan pays for.
  */
 export const toolRunCallsOpenRouter = (
   tool: ToolDefinition | null | undefined,
   modelId: string | null | undefined,
 ): boolean => {
   if (!tool) return false;
-  if (tool.id === "remove_background" || tool.localOnly) return false;
+  if (toolRunsInBrowser(tool)) return false;
+  if (getSubscriptionModel(modelId)) return false;
   return (modelId || "").trim() !== LOCAL_DUMMY_MODEL_ID;
 };

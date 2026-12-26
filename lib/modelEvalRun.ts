@@ -5,6 +5,7 @@ import type {
   ModelReasoningLevel,
 } from "../types";
 import type { OpenRouterResponseRecord } from "../services/openRouterService";
+import type { ISubscriptionHost } from "./subscriptionHost";
 import { TOOLS } from "../components/tools/tools-registry";
 import { createToolParamDefaults, fillArtStyleParams } from "../components/tools/toolParams";
 import { createUploadedImageRecord, getImageDimensions, prepareImageBlob } from "./imageUtils";
@@ -81,6 +82,8 @@ export interface ModelEvalRunContext {
   qualityByTool: Record<string, ModelImageQuality>;
   selectedArtStyleId: string | null;
   generationTiming: GenerationTimingState;
+  /** What runs a model that a plan pays for (lib/subscriptionModels.ts). */
+  subscriptionHost?: ISubscriptionHost | null;
 }
 
 declare global {
@@ -186,6 +189,7 @@ export async function runModelEvalCase(
         : context.qualityByTool,
       generationTiming: context.generationTiming,
       resolvedApiKey: context.apiKey,
+      subscriptionHost: context.subscriptionHost,
       useEnvDefaultModelId: context.useEnvDefaultModelId,
       signal,
       onProgressStart: () => {},

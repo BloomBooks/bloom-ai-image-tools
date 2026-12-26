@@ -2,6 +2,55 @@
 
 ## Unreleased
 
+- Images can be made with a ChatGPT or Google plan that the person already has
+
+  A host that gives `ImageToolsWorkspace` a `subscriptionHost` (`ISubscriptionHost`) lets the
+  editor make images through OpenAI's Codex program or Google's Antigravity program, beside
+  OpenRouter. In the settings the person then chooses one connection for all the tools: the
+  ChatGPT plan, the Google plan or OpenRouter. Each has a card that leads through setting it up
+  (which for Antigravity includes installing it). Only the chosen connection is ever used: a tool
+  that it has no engine for does not run, and says so. Before any choice, it is OpenRouter when
+  there is a key, and otherwise a plan that is ready. A plan's card names the account that is
+  signed in, and the header shows what is left of the plan's limits, where the provider reports
+  them. Each card also says what is good about its connection and what the catch is. The choice is
+  kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a
+  host; it runs the programs on the developer's computer, and `BLOOM_AI_PLANS=off` turns that off.
+  Google's plan offers Improve Quality and Coloring Book with a warning that it is not good at them.
+  An edit on a plan keeps its picture's shape. Without a `subscriptionHost`,
+  nothing changes. New localization IDs: those that start with `AiImageEditor.Plan.` or
+  `AiImageEditor.Connection.`, `AiImageEditor.Welcome.Plans`, and the descriptions of the two new
+  models.
+
+- The settings dialog is easier to read
+
+  The dialog is narrower, has no frames around its sections, and shows errors and the key field's
+  hint with more contrast. The text on how to get an OpenRouter key now shows only while there is no
+  key; before this change it stayed after connecting. The "Test Key" button now says "Test the Key",
+  with the same localization ID, `AiImageEditor.OpenRouter.TestKey`.
+
+- Coloring Book fills the page with the drawing
+
+  Before this change, a picture with plain sky above its characters became a page with a wide blank
+  area there, because the sky was dropped and the layout kept. The drawing is now enlarged and
+  centered. A scene that already fills the picture keeps its layout.
+
+- The header's label "AI image generator credits" is now "OpenRouter Credits"
+
+  Since images can also come from a plan, the old label no longer said whose credits it meant. The
+  new label has a new localization ID, `AiImageEditor.Credits.OpenRouterCredits`, so that no
+  translation of the old label is shown for it. The editor no longer asks for
+  `AiImageEditor.Credits.Label`.
+
+- The limit on an OpenRouter key and the credits of the whole account are shown apart
+
+  Before this change, the header showed the key's limit when it had one and otherwise the account's
+  credits, without saying which. Its bar now follows the one with the least money left, and its
+  tooltip names both. OpenRouter lets only some keys read the account's credits; for the others only
+  the key's limit is shown. New localization IDs: `AiImageEditor.Credits.AmountLeftOfAmount`,
+  `KeyLimit`, `KeyLimitDaily`, `KeyLimitWeekly`, `KeyLimitMonthly`, `NoKeyLimit` and `WholeAccount`.
+  No longer used: `AccountCreditsUsed`, `AmountLeft`, `AmountOfAmount`, `AmountTotal` and
+  `AmountUsed`.
+
 - A host can run the tools without showing the editor
 
   Loaded with `?mode=bloom-headless`, the app shows no interface and puts

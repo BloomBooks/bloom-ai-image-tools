@@ -11,6 +11,7 @@ import {
   ImageRecord,
   ImageToolsStatePersistence,
   MeasuredStats,
+  ModelInfo,
   ModelImageQuality,
   ModelReasoningLevel,
   PersistedAppState,
@@ -18,6 +19,7 @@ import {
   SavedImageLocation,
   ThumbnailStripId,
   ThumbnailStripsSnapshot,
+  ToolDefinition,
   ToolParamsById,
 } from "../types";
 import { ImageToolsBar } from "./ImageToolsBar";
@@ -35,17 +37,28 @@ import {
   pollOAuthCodeFromBloomHost,
 } from "../lib/openRouterOAuth";
 import { canUseLocalDummyModelWithoutApiKey } from "../lib/localModels";
+import {
+  type ISubscriptionHost,
+  SubscriptionError,
+  subscriptionFailureEndsBatch,
+} from "../lib/subscriptionHost";
+import { findConnectionProblem } from "../lib/connections";
+import { getSubscriptionModel } from "../lib/subscriptionModels";
+import { useConnection } from "../lib/useConnection";
+import { describeSubscriptionError, FoldedDetails, PLAN_NAMES } from "./describeSubscriptionError";
 import { interpolateJsx, L10nFunc, LocalizationProvider, useL10n } from "../lib/localization";
 import {
   buildMeasuredStatKey,
   DEFAULT_MODEL,
   getModelInfoById,
+  getToolModelOptions,
   resolveToolModelId,
   normalizeModelByTool,
 } from "../lib/modelsCatalog";
 import { OpenRouterWelcomeDialog } from "./OpenRouterWelcomeDialog";
 import { PlaygroundNoticeDialog } from "./PlaygroundNoticeDialog";
 import { OpenRouterCreditsHeader } from "./OpenRouterCreditsHeader";
+import { PlanHeader } from "./PlanHeader";
 import { AIImageToolsSettingsDialog } from "./AIImageToolsSettingsDialog";
 import { ImagePreviewDialog, ImagePreviewDialogItem } from "./ImagePreviewDialog";
 import { TextFieldContextMenu } from "./TextFieldContextMenu";
@@ -98,7 +111,7 @@ import {
   getToolReferenceMode,
   toolSupportsBatch,
 } from "../lib/toolHelpers";
-import { formatCreditsValue } from "../lib/formatters";
+import { describeCreditLimits, findTightestCreditLimit } from "../lib/openRouterCreditLimits";
 import {
   buildBookImageEntry,
   buildBookOriginalRecord,
@@ -204,6 +217,13 @@ const buildInsufficientCreditsError = (
   );
 };
 
+const buildSubscriptionError = (l10n: L10nFunc, error: SubscriptionError): React.ReactNode => (
+  <>
+    {describeSubscriptionError(l10n, error.providerId, error)}
+    {error.details && <FoldedDetails text={error.details} />}
+  </>
+);
+
 const HISTORY_HYDRATION_BATCH_SIZE = 8;
 const PERSISTENCE_POINTER_QUIET_MS = 1000;
 // Show the credits gauge in the "danger" (red) styling once the remaining
@@ -290,6 +310,9 @@ export interface ImageToolsWorkspaceProps {
    *  editor is on show, but nothing that would call OpenRouter can be run, and the
    *  OpenRouter credentials cannot be set, changed, or cleared. */
   playgroundMode?: boolean;
+  /** How this host makes images with the person's own ChatGPT or Google plan. Without it, the
+   *  editor offers no plans. */
+  subscriptionHost?: ISubscriptionHost | null;
   bookImageUrls?: string[];
   bookImages?: Array<{
     id: string;
@@ -373,6 +396,7 @@ function ImageToolsWorkspaceInner({
   envApiKey: envApiKeyProp = "",
   initialApiKey: initialApiKeyProp = "",
   playgroundMode = false,
+  subscriptionHost: subscriptionHostProp = null,
   bookImageUrls = NO_BOOK_IMAGE_URLS,
   bookImages = NO_BOOK_IMAGES,
   selectedBookImageId,
@@ -510,18 +534,69 @@ function ImageToolsWorkspaceInner({
   const oauthPollAbortControllerRef = useRef<AbortController | null>(null);
   const envApiKey = envApiKeyProp?.trim() || "";
   const initialApiKey = initialApiKeyProp?.trim() || "";
-  const effectiveApiKey = apiKey || envApiKey;
+  const storedApiKey = apiKey || envApiKey;
   const activeTool = useMemo(
     () => (activeToolId ? TOOLS.find((t) => t.id === activeToolId) || null : null),
     [activeToolId],
   );
+  // Look-around mode runs nothing, so it has no use for a plan.
+  const subscriptionHost = playgroundMode ? null : subscriptionHostProp;
+  const {
+    connection,
+    planInUse,
+    facts: connectionFacts,
+    toolApiKey,
+    setup: connectionSetup,
+    recheck: recheckPlans,
+    choose: chooseConnection,
+    chooseConnectedOpenRouter,
+  } = useConnection({
+    host: subscriptionHost,
+    openRouterKey: storedApiKey,
+    isMakingImage: state.isProcessing,
+  });
+  const subscriptionStatuses = connectionSetup.statuses;
+  // Looking at the credits is free. The settings show them whichever connection is in use.
+  const creditsApiKey = isSettingsDialogOpen ? storedApiKey : toolApiKey;
+
+  /** Why the connection in use cannot run this tool, for the person to read; null when it can. */
+  const describeConnectionProblem = (tool: ToolDefinition): string | null => {
+    // Without a host for plans there is no choice to explain, and with no connection at all the
+    // header says what to do.
+    if (!subscriptionHost || !connection) return null;
+    const engines = getToolModelOptions(tool, planInUse);
+    const runsOnDummy = canUseLocalDummyModelWithoutApiKey(
+      resolveToolModelId(tool, modelByTool, planInUse),
+    );
+    if (runsOnDummy) return null;
+    const name = connection === "openrouter" ? "OpenRouter" : PLAN_NAMES[connection];
+    switch (findConnectionProblem(tool, connection, connectionFacts, engines.length > 0)) {
+      case "no-engine":
+        return l10n(
+          "AiImageEditor.Connection.NoEngine",
+          "This tool needs an engine that your {0} plan does not have. To run it, choose another connection.",
+          name,
+        );
+      case "checking":
+        return l10n("AiImageEditor.Connection.Checking", "Checking your {0} plan…", name);
+      case "not-ready":
+        return l10n(
+          "AiImageEditor.Connection.NotReady",
+          "{0} is not ready to use. Set it up, or choose another connection.",
+          name,
+        );
+      case null:
+        return null;
+    }
+  };
   // The active tool's resolved model decides whether we can run without an API
   // key (only the localhost dummy model qualifies).
   const activeToolModelId = activeTool
-    ? resolveToolModelId(activeTool, modelByTool)
+    ? resolveToolModelId(activeTool, modelByTool, planInUse)
     : DEFAULT_MODEL?.id || "";
   const canUseSelectedModelWithoutApiKey = canUseLocalDummyModelWithoutApiKey(activeToolModelId);
   const usingEnvKey = !!(envApiKey && !apiKey);
+  const useEnvDefaultModelId = usingEnvKey && !planInUse;
   // Batch-selection eligibility: only in the hosted book-images strip, and only
   // while the active tool is one that supports batch runs (PLAN-batch-processing.md).
   const isBatchSelectionActive = bookImagesStripMode === "host" && toolSupportsBatch(activeTool);
@@ -789,13 +864,15 @@ function ImageToolsWorkspaceInner({
     // host's chrome hidden for the next launch.
     return isGalleryOpen ? () => modalOpenChangeRef.current?.(false) : undefined;
   }, [isGalleryOpen]);
-  const openRouterStatusLabel = state.isAuthenticated
-    ? usingEnvKey
-      ? "OpenRouter key supplied by environment"
-      : authMethod === "oauth"
-        ? "OpenRouter connected via OAuth"
-        : "OpenRouter API key linked"
-    : l10n("AiImageEditor.Status.NotConnected", "OpenRouter not connected");
+  const openRouterStatusLabel = planInUse
+    ? `Using your ${PLAN_NAMES[planInUse]} plan`
+    : state.isAuthenticated
+      ? usingEnvKey
+        ? "OpenRouter key supplied by environment"
+        : authMethod === "oauth"
+          ? "OpenRouter connected via OAuth"
+          : "OpenRouter API key linked"
+      : l10n("AiImageEditor.Status.NotConnected", "OpenRouter not connected");
   const historyStatusLabel = isFolderPersistenceActive
     ? `History syncing to ${fsBinding?.directoryName || "linked folder"}`
     : "History stored in browser only";
@@ -1242,7 +1319,7 @@ function ImageToolsWorkspaceInner({
       creditsRequestAbortControllerRef.current = null;
     }
 
-    if (!effectiveApiKey) {
+    if (!creditsApiKey) {
       setCredits(null);
       setCreditsError(null);
       setCreditsLoading(false);
@@ -1255,7 +1332,7 @@ function ImageToolsWorkspaceInner({
     setCreditsError(null);
 
     try {
-      const result = await fetchOpenRouterKeyStatus(effectiveApiKey, {
+      const result = await fetchOpenRouterKeyStatus(creditsApiKey, {
         signal: controller.signal,
       });
       setCredits(result);
@@ -1271,7 +1348,7 @@ function ImageToolsWorkspaceInner({
         setCreditsLoading(false);
       }
     }
-  }, [effectiveApiKey]);
+  }, [creditsApiKey]);
 
   useEffect(() => {
     setState((prev) => ({
@@ -1287,10 +1364,12 @@ function ImageToolsWorkspaceInner({
 
     if (
       isHydrated &&
-      !effectiveApiKey &&
+      !storedApiKey &&
+      !planInUse &&
       // Look-around mode has no connection to offer, and says so in its own dialog.
       !playgroundMode &&
       !canUseSelectedModelWithoutApiKey &&
+      connectionSetup.isSettled &&
       !hasShownWelcomeRef.current &&
       !shouldSkipWelcomeDialog &&
       !getOAuthCodeFromUrl()
@@ -1298,7 +1377,14 @@ function ImageToolsWorkspaceInner({
       hasShownWelcomeRef.current = true;
       setIsWelcomeDialogOpen(true);
     }
-  }, [isHydrated, effectiveApiKey, playgroundMode, canUseSelectedModelWithoutApiKey]);
+  }, [
+    isHydrated,
+    storedApiKey,
+    playgroundMode,
+    canUseSelectedModelWithoutApiKey,
+    connectionSetup.isSettled,
+    planInUse,
+  ]);
 
   // Look-around mode says its own piece instead, once per launch.
   useEffect(() => {
@@ -2025,17 +2111,26 @@ function ImageToolsWorkspaceInner({
     };
   }, []);
 
+  /** The person has given a key, in whichever way: use it, and keep it. */
+  const connectOpenRouter = (key: string, method: "oauth" | "manual") => {
+    setApiKey(key);
+    setAuthMethod(method);
+    chooseConnectedOpenRouter();
+    // Bloom owns the key: hand it up to the host to persist per-user.
+    onCredentialsChange?.({ apiKey: key, authMethod: method, openRouterUser: null });
+    setState((prev) => ({ ...prev, isAuthenticated: true }));
+  };
+  // Signing in takes a while, so its end uses the function of the latest render.
+  const connectOpenRouterRef = useRef(connectOpenRouter);
+  connectOpenRouterRef.current = connectOpenRouter;
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       try {
         setAuthLoading(true);
         const key = await handleOAuthCallback();
-        if (!cancelled && key) {
-          setApiKey(key);
-          setAuthMethod("oauth");
-          setState((prev) => ({ ...prev, isAuthenticated: true }));
-        }
+        if (!cancelled && key) connectOpenRouterRef.current(key, "oauth");
       } catch (err) {
         console.error("OpenRouter OAuth failed", err);
       } finally {
@@ -2407,6 +2502,12 @@ function ImageToolsWorkspaceInner({
       (properties) => trackEvent(GENERATE_EVENT, properties),
     );
 
+  /** After a run: less is left now of the plan that this model belongs to, if any. */
+  const recheckPlanOf = (toolModel: ModelInfo | null | undefined) => {
+    const plan = getSubscriptionModel(toolModel?.id)?.subscriptionProvider;
+    if (plan) recheckPlans(plan);
+  };
+
   const handleApplyTool = async (toolId: string, params: Record<string, string>) => {
     const tool = TOOLS.find((t) => t.id === toolId);
     if (!tool) return;
@@ -2415,6 +2516,7 @@ function ImageToolsWorkspaceInner({
     // would cost anything. Their buttons are disabled, so this catches the other ways a
     // form gets submitted.
     if (playgroundMode) return;
+    if (describeConnectionProblem(tool)) return;
 
     if (tool.localOnly && tool.id === "pdf_to_images") {
       await runPdfToImages(params);
@@ -2423,7 +2525,8 @@ function ImageToolsWorkspaceInner({
 
     // Each tool runs on its own selected model (see modelByTool), defaulting to
     // the tool's first recommended model.
-    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool)) ?? DEFAULT_MODEL;
+    const toolModel =
+      getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse)) ?? DEFAULT_MODEL;
 
     const requiresEditImage = tool.editImage !== false;
     // The book image whose slot the run draws for, which is where the size and
@@ -2535,8 +2638,9 @@ function ImageToolsWorkspaceInner({
             reasoningByTool,
             qualityByTool,
             generationTiming: generationTimingRef.current,
-            resolvedApiKey: effectiveApiKey,
-            useEnvDefaultModelId: Boolean(envApiKey && !apiKey),
+            resolvedApiKey: toolApiKey,
+            subscriptionHost,
+            useEnvDefaultModelId,
             signal: abortController.signal,
             onProgressStart: (estimatedDurationMs) => {
               setGenerationProgress({
@@ -2870,6 +2974,8 @@ function ImageToolsWorkspaceInner({
         ) {
           const infoUrl = error.infoUrl || OPENROUTER_KEYS_URL;
           errorContent = buildInsufficientCreditsError(l10n, error.detailMessage, infoUrl);
+        } else if (error instanceof SubscriptionError) {
+          errorContent = buildSubscriptionError(l10n, error);
         } else {
           errorContent =
             error instanceof Error
@@ -2889,6 +2995,7 @@ function ImageToolsWorkspaceInner({
       if (shouldRefreshCredits) {
         void refreshCredits();
       }
+      recheckPlanOf(toolModel);
     }
   };
 
@@ -2903,12 +3010,14 @@ function ImageToolsWorkspaceInner({
     if (!tool || !toolSupportsBatch(tool)) return;
     if (state.isProcessing) return;
     if (playgroundMode) return;
+    if (describeConnectionProblem(tool)) return;
 
     // Book-strip order, not Set insertion order.
     const orderedIncomingIds = bookImageSlotIds.filter((id) => batchTickedIds.has(id));
     if (!orderedIncomingIds.length) return;
 
-    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool)) ?? DEFAULT_MODEL;
+    const toolModel =
+      getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse)) ?? DEFAULT_MODEL;
     const { min, max } = getReferenceConstraints(tool.referenceImages);
     const referenceItems = state.referenceImageIds
       .map((id) => state.history.find((h) => h.id === id) || null)
@@ -2963,7 +3072,8 @@ function ImageToolsWorkspaceInner({
     const failedIncomingIds: string[] = [];
     let completedCount = 0;
     let shouldRefreshCredits = false;
-    let stoppedByMissingApiKey: string | null = null;
+    // Why the run was stopped before its end, when neither the person nor its own work ended it.
+    let stoppedBecause: React.ReactNode = null;
 
     // One image's worth of work, run by the pool (lib/batchPool.ts) with up
     // to BATCH_CONCURRENCY in flight at once. Throws on any failure; the pool
@@ -2992,8 +3102,9 @@ function ImageToolsWorkspaceInner({
             reasoningByTool,
             qualityByTool,
             generationTiming: generationTimingRef.current,
-            resolvedApiKey: effectiveApiKey,
-            useEnvDefaultModelId: Boolean(envApiKey && !apiKey),
+            resolvedApiKey: toolApiKey,
+            subscriptionHost,
+            useEnvDefaultModelId,
             signal: abortController.signal,
             // No right-panel loading overlay for batch runs (WP5 owns the
             // dedicated progress bar); these are deliberate no-ops.
@@ -3084,12 +3195,15 @@ function ImageToolsWorkspaceInner({
           setState((prev) => ({ ...prev, rightPanelImageId: newItem.id }));
         }
       } catch (error) {
-        if (error instanceof MissingApiKeyError) {
-          stoppedByMissingApiKey = error.message;
-          // Stop the whole run rather than just this image: without an API
-          // key every remaining image would fail the same way. Re-thrown as
-          // an AbortError so the pool (lib/batchPool.ts) treats it as
-          // cancelled, not a per-image failure.
+        if (error instanceof MissingApiKeyError || subscriptionFailureEndsBatch(error)) {
+          stoppedBecause =
+            error instanceof SubscriptionError
+              ? buildSubscriptionError(l10n, error)
+              : error.message;
+          // Stop the whole run rather than just this image: every remaining
+          // image would fail the same way. Re-thrown as an AbortError so the
+          // pool (lib/batchPool.ts) treats it as cancelled, not a per-image
+          // failure.
           abortController.abort();
           throw new DOMException("Generation cancelled.", "AbortError");
         }
@@ -3105,7 +3219,7 @@ function ImageToolsWorkspaceInner({
       orderedIncomingIds,
       processOneImage,
       {
-        ...getGenerationPoolPolicy(),
+        ...getGenerationPoolPolicy(toolModel?.id),
         signal: abortController.signal,
         wait: (ms, signal) =>
           new Promise<void>((resolve, reject) => {
@@ -3173,10 +3287,10 @@ function ImageToolsWorkspaceInner({
       },
     );
 
-    const cancelled = abortController.signal.aborted && !stoppedByMissingApiKey;
+    const cancelled = abortController.signal.aborted && !stoppedBecause;
 
     // Whatever neither succeeded nor failed was stopped: a cancel click, or the run
-    // giving up because there is no API key.
+    // giving up because no other image could succeed either.
     trackEvent(
       BATCH_RUN_EVENT,
       buildBatchRunEventProperties({
@@ -3195,8 +3309,8 @@ function ImageToolsWorkspaceInner({
     setState((prev) => ({
       ...prev,
       isProcessing: false,
-      error: stoppedByMissingApiKey
-        ? stoppedByMissingApiKey
+      error: stoppedBecause
+        ? stoppedBecause
         : !cancelled && failedIncomingIds.length
           ? `${completedCount} of ${orderedIncomingIds.length} images processed; ${failedIncomingIds.length} failed — the failed images are still ticked, run again to retry.`
           : prev.error,
@@ -3208,6 +3322,7 @@ function ImageToolsWorkspaceInner({
     if (shouldRefreshCredits) {
       void refreshCredits();
     }
+    recheckPlanOf(toolModel);
   };
 
   // Test hook `window.__bloomModelEvalRun` (lib/modelEvalRun.ts), only where
@@ -3216,21 +3331,22 @@ function ImageToolsWorkspaceInner({
   const modelEvalContextRef = useRef<ModelEvalRunContext | null>(null);
   useEffect(() => {
     modelEvalContextRef.current = {
-      apiKey: effectiveApiKey,
-      useEnvDefaultModelId: Boolean(envApiKey && !apiKey),
+      apiKey: toolApiKey,
+      useEnvDefaultModelId,
       reasoningByTool,
       qualityByTool,
       selectedArtStyleId,
       generationTiming,
+      subscriptionHost,
     };
   }, [
-    effectiveApiKey,
-    envApiKey,
-    apiKey,
+    toolApiKey,
+    useEnvDefaultModelId,
     reasoningByTool,
     qualityByTool,
     selectedArtStyleId,
     generationTiming,
+    subscriptionHost,
   ]);
   useEffect(() => {
     if (!canRunModelEval()) return;
@@ -3493,15 +3609,7 @@ function ImageToolsWorkspaceInner({
           pollAbortController.signal,
         );
         const key = await exchangeCodeForApiKey(code);
-        setApiKey(key);
-        setAuthMethod("oauth");
-        // Bloom owns the key: hand it up to the host to persist per-user.
-        onCredentialsChange?.({
-          apiKey: key,
-          authMethod: "oauth",
-          openRouterUser: null,
-        });
-        setState((prev) => ({ ...prev, isAuthenticated: true }));
+        connectOpenRouterRef.current(key, "oauth");
         setAuthLoading(false);
         oauthPollAbortControllerRef.current = null;
         return;
@@ -3555,15 +3663,7 @@ function ImageToolsWorkspaceInner({
       setState((prev) => ({ ...prev, isAuthenticated: !!envApiKey }));
       return;
     }
-    setApiKey(trimmed);
-    setAuthMethod("manual");
-    // Bloom owns the key: hand it up to the host to persist per-user.
-    onCredentialsChange?.({
-      apiKey: trimmed,
-      authMethod: "manual",
-      openRouterUser: null,
-    });
-    setState((prev) => ({ ...prev, isAuthenticated: true }));
+    connectOpenRouter(trimmed, "manual");
   };
 
   const handleSetReferenceAt = (index: number, id: string) => {
@@ -3894,11 +3994,20 @@ function ImageToolsWorkspaceInner({
     [],
   );
 
+  const openSettingsDialog = () => {
+    setIsSettingsDialogOpen(true);
+    // The person may have installed or signed in to something since the last look.
+    if (connectionSetup.isSettled) recheckPlans();
+  };
+
   const handleDismissError = () => {
     setState((prev) => ({ ...prev, error: null }));
   };
 
   const handleToolModelChange = (toolId: string, modelId: string) => {
+    // A plan has one model, so there is nothing to remember, and the tool's OpenRouter model
+    // must be there still when the person goes back to OpenRouter.
+    if (getSubscriptionModel(modelId)) return;
     setModelByTool((prev) => ({ ...prev, [toolId]: modelId }));
   };
 
@@ -4060,149 +4169,34 @@ function ImageToolsWorkspaceInner({
     });
   };
 
-  // What the gauge measures: the per-key spend limit when one is set,
-  // otherwise the account-level credit balance. A usage-only key (no per-key
-  // limit) has no denominator of its own, so without this fallback the bar
-  // would be blank.
-  const creditsGauge = (() => {
-    if (!credits) {
-      return null;
-    }
-    if (credits.limit !== null && credits.limit > 0 && credits.limitRemaining !== null) {
-      return {
-        source: "limit" as const,
-        total: credits.limit,
-        remaining: credits.limitRemaining,
-      };
-    }
-    if (
-      credits.accountTotalCredits !== null &&
-      credits.accountTotalCredits > 0 &&
-      credits.accountRemainingCredits !== null
-    ) {
-      return {
-        source: "account" as const,
-        total: credits.accountTotalCredits,
-        remaining: credits.accountRemainingCredits,
-      };
-    }
-    return null;
-  })();
-
-  const creditsPrimaryLabel = (() => {
-    if (!effectiveApiKey) {
-      return "Connect to view";
-    }
-    if (creditsLoading) {
-      return "Updating...";
-    }
-    if (creditsError) {
-      return creditsError;
-    }
-    if (credits) {
-      if (creditsGauge) {
-        return l10n(
-          "AiImageEditor.Credits.AmountLeft",
-          "{0} left",
-          formatCreditsValue(creditsGauge.remaining),
-        );
-      }
-
-      return l10n(
-        "AiImageEditor.Credits.AmountUsed",
-        "{0} used",
-        formatCreditsValue(credits.usage),
-      );
-    }
-    return "--";
-  })();
-
-  const creditsSecondaryLabel =
-    effectiveApiKey && credits && !creditsLoading && !creditsError
-      ? creditsGauge?.source === "limit"
-        ? (() => {
-            const periodUsage = Math.max(0, creditsGauge.total - creditsGauge.remaining);
-            const periodSuffix = credits.limitReset ? ` ${credits.limitReset}` : "";
-            const amounts = l10n(
-              "AiImageEditor.Credits.AmountOfAmount",
-              "{0} of {1}",
-              formatCreditsValue(periodUsage),
-              formatCreditsValue(creditsGauge.total),
-            );
-            return `${amounts} used${periodSuffix}`;
-          })()
-        : creditsGauge?.source === "account"
-          ? // "used" sits at the end in English and nowhere else; it goes beside the amount
-            // it belongs to so the sentence survives translation.
-            l10n(
-              "AiImageEditor.Credits.AccountCreditsUsed",
-              "{0} used of {1} account credits",
-              formatCreditsValue(creditsGauge.total - creditsGauge.remaining),
-              formatCreditsValue(creditsGauge.total),
-            )
-          : `${formatCreditsValue(credits.usage)} used (no limit set)`
+  const creditLimits =
+    creditsApiKey && credits && !creditsLoading && !creditsError
+      ? describeCreditLimits(l10n, credits)
       : null;
+  // The bar shows the one that will stop the person first.
+  const creditsGauge = findTightestCreditLimit(creditLimits ?? []);
 
-  const creditsTotalLabel =
-    effectiveApiKey &&
-    credits &&
-    !creditsLoading &&
-    !creditsError &&
-    creditsGauge?.source === "limit"
-      ? l10n("AiImageEditor.Credits.AmountTotal", "{0} total", formatCreditsValue(credits.usage))
-      : null;
+  /** In place of the limits, while there are none to show. */
+  const creditsStatusLabel = !creditsApiKey
+    ? "Connect to view"
+    : creditsLoading
+      ? "Updating..."
+      : (creditsError ?? "--");
 
-  const creditsTooltipLines = [
-    creditsPrimaryLabel,
-    creditsSecondaryLabel,
-    creditsTotalLabel,
-  ].filter((line): line is string => Boolean(line));
+  const creditsTooltipLines = creditLimits?.length
+    ? creditLimits.map(({ name, left }) => `${name}: ${left}`)
+    : [creditsStatusLabel];
+  const creditsTooltipLabel = creditsTooltipLines.join(". ");
 
-  const creditsTooltipLabel = creditsTooltipLines.join(". ") || creditsPrimaryLabel;
+  const creditsProgressFraction = creditsGauge ? creditsGauge.percentLeft / 100 : null;
 
-  const creditsProgressFraction = creditsGauge
-    ? Math.min(1, Math.max(0, creditsGauge.remaining / creditsGauge.total))
-    : null;
-
-  const creditsProgressAriaProps: React.HTMLAttributes<HTMLElement> = creditsGauge
-    ? {
-        role: "progressbar",
-        "aria-valuemin": 0,
-        "aria-valuemax": creditsGauge.total,
-        "aria-valuenow": creditsGauge.remaining,
-      }
-    : { role: "status" };
-
-  const isCreditsLow =
-    creditsGauge && !creditsError ? creditsGauge.remaining < LOW_CREDITS_THRESHOLD_USD : false;
-
-  const creditsLabelColor = isCreditsLow ? theme.colors.danger : theme.colors.textMuted;
-
-  const progressTrackBackground = creditsError
-    ? "rgba(239, 68, 68, 0.15)"
-    : isCreditsLow
-      ? theme.colors.dangerSubtle
-      : theme.colors.surfaceAlt;
-
-  const progressBorderColor = isCreditsLow ? theme.colors.danger : theme.colors.border;
-
-  const progressFillColor = creditsError
-    ? "#ef4444"
-    : isCreditsLow
-      ? theme.colors.danger
-      : theme.colors.accent;
+  const isCreditsLow = !!creditsGauge && creditsGauge.remaining < LOW_CREDITS_THRESHOLD_USD;
 
   // Look-around mode has no connection to offer, so the call to make one is left out.
   const shouldShowConnectToOpenRouterCTA =
-    !playgroundMode && !effectiveApiKey && !canUseSelectedModelWithoutApiKey;
+    !playgroundMode && !storedApiKey && !canUseSelectedModelWithoutApiKey && !planInUse;
   // A null limit means the connected key has no per-key spending cap; warn near the meter.
-  const creditsKeyHasNoLimit = !!(
-    effectiveApiKey &&
-    credits &&
-    !creditsLoading &&
-    !creditsError &&
-    credits.limit === null
-  );
+  const creditsKeyHasNoLimit = !!creditLimits?.some((limit) => limit.remaining === null);
   const hasUnresolvedFolderBackedHistory = useMemo(
     () => state.history.some((item) => !item.imageData && !!item.imageFileName),
     [state.history],
@@ -4314,23 +4308,32 @@ function ImageToolsWorkspaceInner({
             sx={{ flexShrink: 0, pr: bookImagesStripMode === "host" ? 8 : 0 }}
           >
             <Stack direction="row" spacing={3} alignItems="center">
-              <OpenRouterCreditsHeader
-                shouldShowConnectToOpenRouterCTA={shouldShowConnectToOpenRouterCTA}
-                onOpenSettingsDialog={() => setIsSettingsDialogOpen(true)}
-                creditsTooltipLabel={creditsTooltipLabel}
-                creditsTooltipLines={creditsTooltipLines}
-                creditsProgressFraction={creditsProgressFraction}
-                creditsProgressAriaProps={creditsProgressAriaProps}
-                showNoLimitWarning={creditsKeyHasNoLimit}
-                onOpenExternalUrl={openExternalLink}
-                creditsLabelColor={creditsLabelColor}
-                progressBorderColor={progressBorderColor}
-                progressTrackBackground={progressTrackBackground}
-                progressFillColor={progressFillColor}
-                appColors={theme.colors}
-              />
+              {planInUse ? (
+                <PlanHeader
+                  status={
+                    subscriptionStatuses?.find((s) => s.providerId === planInUse) ?? {
+                      providerId: planInUse,
+                    }
+                  }
+                  onOpenSettings={openSettingsDialog}
+                  onLimitReset={() => recheckPlans(planInUse)}
+                />
+              ) : (
+                <OpenRouterCreditsHeader
+                  shouldShowConnectToOpenRouterCTA={shouldShowConnectToOpenRouterCTA}
+                  onOpenSettingsDialog={openSettingsDialog}
+                  creditsTooltipLabel={creditsTooltipLabel}
+                  creditsTooltipLines={creditsTooltipLines}
+                  creditsProgressFraction={creditsProgressFraction}
+                  isCreditsLow={isCreditsLow}
+                  hasCreditsError={!!creditsError}
+                  showNoLimitWarning={creditsKeyHasNoLimit}
+                  onOpenExternalUrl={openExternalLink}
+                  appColors={theme.colors}
+                />
+              )}
               <IconButton
-                onClick={() => setIsSettingsDialogOpen(true)}
+                onClick={openSettingsDialog}
                 title={settingsButtonTitle}
                 aria-label={settingsButtonLabel}
                 sx={{
@@ -4384,6 +4387,9 @@ function ImageToolsWorkspaceInner({
           <ImageToolsBar
             appState={state}
             modelByTool={modelByTool}
+            planInUse={planInUse}
+            describeConnectionProblem={describeConnectionProblem}
+            onOpenSettings={openSettingsDialog}
             reasoningByTool={reasoningByTool}
             qualityByTool={qualityByTool}
             measuredStatsByKey={measuredStatsByKey}
@@ -4494,9 +4500,10 @@ function ImageToolsWorkspaceInner({
 
         <OpenRouterWelcomeDialog
           isOpen={isWelcomeDialogOpen}
+          offersPlans={Boolean(subscriptionStatuses?.length)}
           onConnect={() => {
             setIsWelcomeDialogOpen(false);
-            setIsSettingsDialogOpen(true);
+            openSettingsDialog();
           }}
           onDismiss={() => setIsWelcomeDialogOpen(false)}
         />
@@ -4516,6 +4523,31 @@ function ImageToolsWorkspaceInner({
             onOpenExternalUrl: openExternalLink,
             playgroundMode,
           }}
+          connections={
+            subscriptionHost
+              ? {
+                  setup: connectionSetup,
+                  connection,
+                  facts: connectionFacts,
+                  openRouterCredits: !creditsApiKey
+                    ? []
+                    : creditLimits?.length
+                      ? creditLimits
+                      : [
+                          {
+                            name: l10n(
+                              "AiImageEditor.Credits.OpenRouterCredits",
+                              "OpenRouter Credits",
+                            ),
+                            left: creditsStatusLabel,
+                            percentLeft: null,
+                          },
+                        ],
+                  onChoose: chooseConnection,
+                  isBusy: state.isProcessing,
+                }
+              : undefined
+          }
           history={
             // When hosted in Bloom, the host supplies the history mechanism (the
             // per-book .ai-image-editor/ folder), so the editor's own folder-linking

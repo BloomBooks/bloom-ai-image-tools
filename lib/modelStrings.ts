@@ -1,5 +1,5 @@
 import { L10nFunc } from "./localization";
-import { MODEL_CATALOG } from "./modelsCatalog";
+import { ALL_MODELS } from "./modelsCatalog";
 
 /**
  * The user-visible text the model registry carries: the small badge beside a model's name.
@@ -43,7 +43,7 @@ export const modelDescription = (l10n: L10nFunc, model: { id: string; descriptio
 /** Every model string, keyed by the same IDs the helpers above ask for. */
 export const collectModelStrings = (): Record<string, string> => {
   const strings: Record<string, string> = {};
-  for (const model of MODEL_CATALOG) {
+  for (const model of ALL_MODELS) {
     const id = model.badge ? modelBadgeId(model.badge) : undefined;
     if (id && model.badge) {
       strings[id] = model.badge;

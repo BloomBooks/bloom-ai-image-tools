@@ -14,6 +14,7 @@ import fs from "fs";
 import type { IncomingMessage, ServerResponse } from "http";
 import path from "path";
 import type { Plugin } from "vite";
+import { isFromThisComputer, sendJson } from "../../../../vite-plugins/localApi.ts";
 import type { EvalCase } from "../shared/caseModel.ts";
 import { parseRating } from "../shared/runModel.ts";
 import {
@@ -63,11 +64,6 @@ export const isModelEvalsDataPath = (file: string) => {
   return rest !== "manager" && !rest.startsWith("manager/");
 };
 
-const isLocal = (req: IncomingMessage) => {
-  const address = req.socket.remoteAddress ?? "";
-  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
-};
-
 const readBody = async (req: IncomingMessage): Promise<unknown> => {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -77,13 +73,6 @@ const readBody = async (req: IncomingMessage): Promise<unknown> => {
   } catch {
     throw new HttpError(400, "The request body is not JSON.");
   }
-};
-
-const sendJson = (res: ServerResponse, status: number, body: unknown) => {
-  res.statusCode = status;
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Cache-Control", "no-store");
-  res.end(JSON.stringify(body));
 };
 
 const sendFile = (res: ServerResponse, file: string) => {
@@ -314,7 +303,7 @@ export const modelEvalsManagerPlugin = (): Plugin => {
           return;
         }
         if (!url.pathname.startsWith(PREFIX)) return next();
-        if (!isLocal(req))
+        if (!isFromThisComputer(req))
           return sendJson(res, 403, { error: "Only this machine may use the model-evals API." });
         handle(req, res, url).catch((error: unknown) => {
           if (error instanceof HttpError)

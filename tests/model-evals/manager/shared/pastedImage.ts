@@ -1,6 +1,8 @@
 // Turning a paste into an image file the fixture upload accepts. The type
 // comes from the file's own bytes, not from the type the clipboard reports.
 
+import { sniffImageType } from "../../../../lib/imageSignature";
+
 /** One entry of a paste's clipboard data, as DataTransferItem has it. */
 export interface PastedItem {
   kind: string;
@@ -14,22 +16,6 @@ const FIXTURE_TYPES = {
   jpeg: { extension: "jpg", mime: "image/jpeg" },
   webp: { extension: "webp", mime: "image/webp" },
 } as const;
-
-export type SniffedType = keyof typeof FIXTURE_TYPES | "gif" | "bmp" | "unknown";
-
-const startsWith = (bytes: Uint8Array, signature: number[], at = 0) =>
-  signature.every((b, i) => bytes[at + i] === b);
-const ascii = (text: string) => Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
-
-/** What an image file is, read from its first 12 bytes. */
-export const sniffImageType = (bytes: Uint8Array): SniffedType => {
-  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "png";
-  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "jpeg";
-  if (startsWith(bytes, ascii("RIFF")) && startsWith(bytes, ascii("WEBP"), 8)) return "webp";
-  if (startsWith(bytes, ascii("GIF8"))) return "gif";
-  if (startsWith(bytes, ascii("BM"))) return "bmp";
-  return "unknown";
-};
 
 const two = (n: number) => String(n).padStart(2, "0");
 

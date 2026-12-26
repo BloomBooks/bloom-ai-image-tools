@@ -20,7 +20,7 @@ export function NoSpendingLimitWarning({
 }) {
   const l10n = useL10n();
   return (
-    <Alert severity="warning" sx={{ fontSize: "0.8rem", py: 0.5 }}>
+    <Alert severity="warning" sx={{ fontSize: "0.8rem", py: 0.5, boxShadow: "none" }}>
       {interpolateJsx(
         l10n(
           "AiImageEditor.OpenRouter.NoSpendingLimit",

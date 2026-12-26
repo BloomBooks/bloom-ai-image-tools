@@ -37,9 +37,14 @@ import { formatCost } from "../../lib/formatters";
 import { theme } from "../../themes";
 import { L10nFunc, useL10n } from "../../lib/localization";
 import { modelBadge, modelDescription } from "../../lib/modelStrings";
+import type { SubscriptionProviderId } from "../../lib/subscriptionHost";
+import { getSubscriptionModel } from "../../lib/subscriptionModels";
+import { PLAN_NAMES } from "../describeSubscriptionError";
 
 interface ToolModelPickerProps {
   tool: ToolDefinition;
+  /** The plan that makes the images, or null for OpenRouter. */
+  planInUse: SubscriptionProviderId | null;
   modelByTool: Record<string, string>;
   reasoningByTool: Record<string, ModelReasoningLevel>;
   qualityByTool: Record<string, ModelImageQuality>;
@@ -138,8 +143,21 @@ const describePrice = (
   return pricing ?? "";
 };
 
+/** The price line for a model that the person's own plan pays for; null for any other model. */
+const describePlan = (
+  l10n: L10nFunc,
+  modelId: string,
+  stats: MeasuredStats | null,
+): string | null => {
+  const provider = getSubscriptionModel(modelId)?.subscriptionProvider;
+  if (!provider) return null;
+  const duration = stats && stats.durationMs > 0 ? `, ~${formatDuration(stats.durationMs)}` : "";
+  return l10n("AiImageEditor.Plan.Uses", "Uses your {0} plan{1}", PLAN_NAMES[provider], duration);
+};
+
 export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
   tool,
+  planInUse,
   modelByTool,
   reasoningByTool,
   qualityByTool,
@@ -157,12 +175,12 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
   const l10n = useL10n();
   const REASONING_LABELS = reasoningLabels(l10n);
   const QUALITY_LABELS = qualityLabels(l10n);
-  const options = getToolModelOptions(tool);
-  const recommendedIds = getRecommendedModelIds(tool);
+  const options = getToolModelOptions(tool, planInUse);
+  const recommendedIds = getRecommendedModelIds(tool, planInUse);
   const recommendedSet = new Set(recommendedIds);
   const hasRecommendation = recommendedIds.length > 0;
 
-  const selectedId = resolveToolModelId(tool, modelByTool);
+  const selectedId = resolveToolModelId(tool, modelByTool, planInUse);
   const selectedModel = getModelInfoById(selectedId);
   const selectedName = selectedModel?.name || selectedId || "No model";
   const showNotRecommended = hasRecommendation && !recommendedSet.has(selectedId);
@@ -245,6 +263,7 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
             <MenuItem
               key={model.id}
               selected={model.id === selectedId}
+              data-testid={`model-option-${model.id}`}
               onClick={() => {
                 onModelChange(model.id);
                 setAnchorEl(null);
@@ -288,13 +307,16 @@ export const ToolModelPicker: React.FC<ToolModelPickerProps> = ({
                       )}
                     </Stack>
                   }
-                  secondary={describePrice(
-                    l10n,
-                    estimateRunCostUsd?.(model.id) ?? null,
-                    stats,
-                    model.pricing,
-                    getPricePerImageUsd(model, sizeToken) ?? undefined,
-                  )}
+                  secondary={
+                    describePlan(l10n, model.id, stats) ??
+                    describePrice(
+                      l10n,
+                      estimateRunCostUsd?.(model.id) ?? null,
+                      stats,
+                      model.pricing,
+                      getPricePerImageUsd(model, sizeToken) ?? undefined,
+                    )
+                  }
                 />
               </Tooltip>
             </MenuItem>

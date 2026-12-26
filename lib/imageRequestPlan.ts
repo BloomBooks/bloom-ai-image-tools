@@ -158,12 +158,15 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
   const { tool, params, toolModel, requiresEditImage, targetImageResolution, hostTarget } = input;
 
   const requestedRule = requestedShapeRule(tool, params, toolModel);
+  const modelChoosesSize = Boolean(toolModel?.choosesOutputSize);
   const imageResolution = requiresEditImage ? targetImageResolution : null;
 
   // Scale Up inside a container has nothing to choose: the plan says what to
   // ask for. Without one the selector's persisted tier token ("hd") stands,
   // and this is the first point that knows the pixels it stands for.
-  const targetResolutionParam = findTargetResolutionParam(tool.parameters);
+  const targetResolutionParam = modelChoosesSize
+    ? undefined
+    : findTargetResolutionParam(tool.parameters);
   const scaleUp = targetResolutionParam
     ? planScaleUp(targetImageResolution, hostTarget, getPixelSizeLimitsForModel(toolModel?.id))
     : null;
@@ -203,7 +206,9 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
   }
 
   const sizeParam = findSizeParam(tool.parameters);
-  const settledSizeToken = resolveSizeTokenValue(sizeParam, params?.size, slotTarget);
+  const settledSizeToken = modelChoosesSize
+    ? undefined
+    : resolveSizeTokenValue(sizeParam, params?.size, slotTarget);
   let sizeSource: SizeSource = slotTarget ? slotTarget.sizeSource : sizeParam ? "tier" : "image";
 
   const asksForGif = modelMakesGifForTool(tool, toolModel);
@@ -240,6 +245,8 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
     sizeSource = "image";
   }
 
+  if (modelChoosesSize) requestedSize = undefined;
+
   if (upscaleTarget) {
     // Real models accept only tier tokens, so the exact request becomes the
     // smallest tier that isn't a downscale of it. The shape is the image's
@@ -261,12 +268,13 @@ export const planImageRequest = (input: ImageRequestPlanInput): ImageRequestPlan
   // the picker-less default tier (1K) and one of the model's canned shapes,
   // shrinking a 2048x1536 illustration to 1024x768.
   const shapeFollowsSource = requestedAspectRatio === AUTO_ASPECT_RATIO && !autoSizeResolution;
-  const targetDimensions =
-    upscaleTarget ??
-    slotTarget?.targetDimensions ??
-    (requiresEditImage && targetImageResolution && shapeFollowsSource && !requestedSize
-      ? targetImageResolution
-      : undefined);
+  const targetDimensions = modelChoosesSize
+    ? undefined
+    : (upscaleTarget ??
+      slotTarget?.targetDimensions ??
+      (requiresEditImage && targetImageResolution && shapeFollowsSource && !requestedSize
+        ? targetImageResolution
+        : undefined));
 
   const shapeLeftToModel =
     asksForGif ||

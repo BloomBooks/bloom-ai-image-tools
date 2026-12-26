@@ -36,6 +36,10 @@ export const kVerticalSpacingBetweenDialogSections = "20px";
 export const kBorderRadiusForSpecialBlocks = "3px";
 export const kBloomBuff = "#d2d2d2";
 export const kWarningColor = "#d65649";
+/** Amber: worth knowing before going on, but nothing is wrong. */
+export const kCautionColor = "#fbbf24";
+/** Red for small text on the dark surfaces, where theme.colors.danger has too little contrast. */
+export const kErrorTextColor = "#f87171";
 const highContrastScrollbarStyleOverrides = getHighContrastScrollbarStyles("*");
 // css we want to apply to each MuiSelect to get the look we like.
 export const kSelectCss = `

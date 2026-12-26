@@ -17,6 +17,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import { alpha, useTheme } from "@mui/material/styles";
 import type {
   BatchRunState,
@@ -52,6 +53,7 @@ import {
   resolveToolModelId,
   type SizeOption,
   snapPixelsForModel,
+  isPlanWeakAtTool,
 } from "../../lib/modelsCatalog";
 import { formatPixelSize, type PixelSize } from "../../lib/imageSizes";
 import {
@@ -74,7 +76,9 @@ import { buildUpscaleOptions, planScaleUp, type UpscaleHostTarget } from "../../
 import { ToolModelPicker } from "./ToolModelPicker";
 import { DescribedMenuItem } from "./DescribedMenuItem";
 import { getHighContrastScrollbarStyles, theme } from "../../themes";
-import { kWarningColor } from "../materialUITheme";
+import { PLAN_NAMES } from "../describeSubscriptionError";
+import type { SubscriptionProviderId } from "../../lib/subscriptionHost";
+import { kCautionColor, kWarningColor } from "../materialUITheme";
 import { useL10n } from "../../lib/localization";
 import {
   toolActionButtonLabel,
@@ -134,6 +138,13 @@ interface ToolPanelProps {
   isAuthenticated: boolean;
   /** Look-around mode: the tools are all on show, but none of them can be run. */
   playgroundMode?: boolean;
+  /** The plan that makes the images, or null for OpenRouter. */
+  planInUse: SubscriptionProviderId | null;
+  /** Why the connection that the person chose cannot run a tool, in words for them; null when it
+   *  can. Such a tool does not run at all: never on a connection that was not chosen. */
+  describeConnectionProblem?: (tool: ToolDefinition) => string | null;
+  /** Opens the settings, where the connection is chosen. */
+  onOpenSettings?: () => void;
   modelByTool: Record<string, string>;
   reasoningByTool: Record<string, ModelReasoningLevel>;
   qualityByTool: Record<string, ModelImageQuality>;
@@ -447,6 +458,9 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
   targetImageSuggestedTarget,
   isAuthenticated,
   playgroundMode = false,
+  planInUse,
+  describeConnectionProblem,
+  onOpenSettings,
   modelByTool,
   reasoningByTool,
   qualityByTool,
@@ -643,7 +657,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
     (tool: ToolDefinition, param: ToolParameter, value: string) => {
       const inputTestId = `input-${param.name}`;
       // Aspect-ratio / size widgets depend on the model this specific tool runs on.
-      const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool));
+      const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse));
 
       if (param.type === "art-style") {
         const storedValue = value;
@@ -839,6 +853,26 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
             inputTestId={inputTestId}
             optionTestIdPrefix="aspect-ratio-option"
           />
+        );
+      }
+
+      if (
+        toolModel?.choosesOutputSize &&
+        (param.type === "size" || param.type === "target-resolution")
+      ) {
+        return (
+          <Typography
+            key={param.name}
+            variant="body2"
+            data-testid="model-chooses-size"
+            sx={{ color: theme.colors.textSecondary }}
+          >
+            {l10n(
+              "AiImageEditor.Plan.ChoosesSize",
+              "{0} decides how large the image is, usually 1000 to 1700 pixels on the long side.",
+              toolModel.name,
+            )}
+          </Typography>
         );
       }
 
@@ -1080,6 +1114,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
       onArtStyleChange,
       selectedArtStyleId,
       modelByTool,
+      planInUse,
       handleParamChange,
       // The size picker's pixel line and the shape control's slot state read
       // the tool's other params (its shape, its size), so they must re-render
@@ -1111,7 +1146,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
   // picker can look up the remembered time for that exact size. The same
   // planner builds the real request in lib/runToolOnImage.ts.
   const resolveToolSizeToken = (tool: ToolDefinition): string => {
-    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool));
+    const toolModel = getModelInfoById(resolveToolModelId(tool, modelByTool, planInUse));
     return planImageRequest({
       tool,
       params: paramsByTool[tool.id],
@@ -1151,7 +1186,9 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
     // Look-around mode blocks every run; needing an OpenRouter account blocks only the
     // tools whose run would reach it.
     const blockedByPlaygroundMode = !!playgroundMode;
-    const requiresOpenRouter = toolRunCallsOpenRouter(tool, resolveToolModelId(tool, modelByTool));
+    const toolModelId = resolveToolModelId(tool, modelByTool, planInUse);
+    const requiresOpenRouter = toolRunCallsOpenRouter(tool, toolModelId);
+    const connectionProblem = isSelected ? (describeConnectionProblem?.(tool) ?? null) : null;
     const referenceConstraints = getReferenceConstraints(tool.referenceImages);
     const needsReference = referenceConstraints.min > referenceImageCount;
     const needsTarget = toolRequiresEditImage(tool) && !hasTargetImage && !isBatchModeForTool;
@@ -1177,6 +1214,7 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
       isProcessing ||
       blockedByPlaygroundMode ||
       (requiresOpenRouter && !isAuthenticated) ||
+      !!connectionProblem ||
       needsTarget ||
       needsReference ||
       requiresDescriptionOrReference ||
@@ -1211,10 +1249,11 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
           transition: "all 0.2s ease",
         }}
       >
-        {isSelected && !tool.localOnly && (
+        {isSelected && !tool.localOnly && toolModelId && (
           <Box sx={{ position: "absolute", top: 14, right: 10, zIndex: 2 }}>
             <ToolModelPicker
               tool={tool}
+              planInUse={planInUse}
               modelByTool={modelByTool}
               reasoningByTool={reasoningByTool}
               qualityByTool={qualityByTool}
@@ -1320,7 +1359,33 @@ const ImageToolComponent: React.FC<ToolPanelProps> = ({
               })()}
 
               <Stack spacing={1.5}>
-                {needsTarget && !isProcessing ? (
+                {planInUse && !connectionProblem && isPlanWeakAtTool(tool, planInUse) && (
+                  <Stack direction="row" spacing={1} data-testid="weak-plan-warning">
+                    <WarningAmberIcon fontSize="small" sx={{ color: kCautionColor }} />
+                    <Typography variant="body2" sx={{ color: theme.colors.textPrimary }}>
+                      {l10n(
+                        "AiImageEditor.Connection.WeakAtTool",
+                        "{0} is not good at this task. For better results, use another connection.",
+                        PLAN_NAMES[planInUse],
+                      )}
+                    </Typography>
+                  </Stack>
+                )}
+                {connectionProblem && !isProcessing ? (
+                  // First, because nothing else that the person does here would help.
+                  <Stack spacing={1} alignItems="center" data-testid="connection-problem">
+                    <Typography
+                      role="status"
+                      variant="body2"
+                      sx={{ textAlign: "center", color: theme.colors.textPrimary }}
+                    >
+                      {connectionProblem}
+                    </Typography>
+                    <Button variant="outlined" size="small" onClick={onOpenSettings}>
+                      {l10n("AiImageEditor.Connection.OpenSettings", "Open settings")}
+                    </Button>
+                  </Stack>
+                ) : needsTarget && !isProcessing ? (
                   // When there's no image to edit yet, replace the action
                   // button entirely with the prompt (and a real arrow pointing
                   // at the image panel) rather than showing a disabled button.

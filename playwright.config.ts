@@ -29,6 +29,9 @@ export default defineConfig({
     stdout: "pipe",
     stderr: "pipe",
     env: {
+      // The specs must never start the real programs behind a person's plan.
+      // tests/subscriptions.spec.ts has a server of its own, with stand-ins for them.
+      BLOOM_AI_PLANS: "off",
       E2E_OPENROUTER_API_KEY: process.env.BLOOM_OPENROUTER_KEY_FOR_PLAYWRIGHT_TESTS ?? "",
       // Ensure E2E runs against an inexpensive model, regardless of the UI default.
       VITE_OPENROUTER_IMAGE_MODEL: inexpensive_model_for_testing,

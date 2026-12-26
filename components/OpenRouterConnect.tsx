@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ContentPasteIcon from "@mui/icons-material/ContentPaste";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import {
   Box,
   Button,
@@ -14,6 +16,7 @@ import { theme } from "../themes";
 import { fetchOpenRouterKeyStatus } from "../lib/openRouterKeyStatus";
 import { LOOK_AROUND_MODE_MESSAGE, LOOK_AROUND_MODE_MESSAGE_ID } from "../lib/lookAroundMode";
 import { useL10n } from "../lib/localization";
+import { kErrorTextColor } from "./materialUITheme";
 import { NoSpendingLimitWarning } from "./NoSpendingLimitWarning";
 
 // NOTE: We previously also supported connecting to OpenRouter via OAuth login.
@@ -40,6 +43,9 @@ interface OpenRouterConnectProps {
   /** When true, the AI image generators cannot be used at
    *  all, so the OpenRouter credential controls are disabled. */
   playgroundMode?: boolean;
+  /** Shown inside a card that names OpenRouter and has a radio button of its own
+   *  (ConnectionChoice), so this adds none. */
+  isInConnectionCard?: boolean;
 }
 
 export function OpenRouterConnect({
@@ -49,8 +55,10 @@ export function OpenRouterConnect({
   onProvideKey,
   onOpenExternalUrl,
   playgroundMode = false,
+  isInConnectionCard = false,
 }: OpenRouterConnectProps) {
   const l10n = useL10n();
+  const keyLabelId = React.useId();
   const [keyValue, setKeyValue] = useState(() => apiKeyPreview || "");
   const [testState, setTestState] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [testMessage, setTestMessage] = useState("");
@@ -162,7 +170,6 @@ export function OpenRouterConnect({
   const renderOptionCard = (
     value: ConnectionMode,
     labels: OptionText,
-    description: OptionText,
     content: React.ReactNode,
     testId: string,
     containerStyle: React.CSSProperties = {},
@@ -171,28 +178,37 @@ export function OpenRouterConnect({
       key={value}
       sx={{
         borderRadius: 3,
-        p: 2.5,
+        p: isInConnectionCard ? 0 : 2.5,
         display: "flex",
         flexDirection: "column",
-        gap: 2,
-        backgroundColor: connectionMode === value ? theme.colors.surfaceAlt : theme.colors.surface,
+        gap: 1,
+        backgroundColor: isInConnectionCard
+          ? "transparent"
+          : connectionMode === value
+            ? theme.colors.surfaceAlt
+            : theme.colors.surface,
         ...containerStyle,
       }}
     >
-      <Stack direction="row" spacing={2} alignItems="flex-start">
-        <input
-          type="radio"
-          name="openrouter-connection-mode"
-          id={`openrouter-${value}`}
-          checked={connectionMode === value}
-          readOnly
-          data-testid={testId}
-          style={{ ...visuallyHiddenStyles, accentColor: theme.colors.accent }}
-        />
+      <Stack direction="row" spacing={2} alignItems="flex-start" useFlexGap>
+        {!isInConnectionCard && (
+          <input
+            type="radio"
+            name="openrouter-connection-mode"
+            id={`openrouter-${value}`}
+            checked={connectionMode === value}
+            readOnly
+            data-testid={testId}
+            style={{ ...visuallyHiddenStyles, accentColor: theme.colors.accent }}
+          />
+        )}
         <Box>
           <Typography
-            component="label"
-            htmlFor={`openrouter-${value}`}
+            id={keyLabelId}
+            variant={isInConnectionCard ? "body2" : "body1"}
+            {...(isInConnectionCard
+              ? {}
+              : { component: "label" as const, htmlFor: `openrouter-${value}` })}
             sx={{
               fontWeight: 600,
               color: theme.colors.textPrimary,
@@ -201,40 +217,27 @@ export function OpenRouterConnect({
           >
             {connectionMode === value ? labels.active : labels.inactive}
           </Typography>
-          <Typography
-            variant="caption"
-            sx={{
-              color: theme.colors.textSecondary,
-              display: "block",
-              mt: 0.5,
-            }}
-          >
-            {connectionMode === value ? description.active : description.inactive}
-          </Typography>
         </Box>
       </Stack>
-      <Box sx={{ pl: 4, fontSize: "0.9rem", color: theme.colors.textPrimary }}>{content}</Box>
+      <Box sx={{ fontSize: "0.9rem", color: theme.colors.textPrimary }}>{content}</Box>
     </Box>
   );
-
-  const apiKeyDescriptions: OptionText = {
-    active: "",
-    inactive: "",
-  };
 
   return (
     <Stack
       component="fieldset"
-      spacing={3}
+      spacing={2}
       aria-label="OpenRouter connection"
       sx={{ border: "none", p: 0, m: 0, minInlineSize: 0 }}
     >
-      <Typography variant="body2">
-        {l10n(
-          "AiImageEditor.OpenRouter.CreditsExplanation",
-          "OpenRouter credits are how you pre-pay for use of the AI Image Tools from Google and others. Once you have an OpenRouter account, paste in an API key below.",
-        )}
-      </Typography>
+      {!hasApiKey && (
+        <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
+          {l10n(
+            "AiImageEditor.OpenRouter.CreditsExplanation",
+            "OpenRouter credits are how you pre-pay for use of the AI Image Tools from Google and others. Once you have an OpenRouter account, paste in an API key below.",
+          )}
+        </Typography>
+      )}
 
       {playgroundMode && (
         <Typography variant="body2" sx={{ color: theme.colors.textSecondary, fontStyle: "italic" }}>
@@ -254,7 +257,6 @@ export function OpenRouterConnect({
             "Connect with OpenRouter API key",
           ),
         },
-        apiKeyDescriptions,
         <Stack spacing={1.5}>
           <TextField
             type="text"
@@ -276,8 +278,9 @@ export function OpenRouterConnect({
             fullWidth
             sx={{
               minWidth: 220,
-              bgcolor: theme.colors.surface,
+              "& input::placeholder": { color: theme.colors.textMuted, opacity: 1 },
             }}
+            inputProps={{ "aria-labelledby": keyLabelId }}
             InputProps={{
               endAdornment: !usingEnvKey && !keyValue && !playgroundMode && (
                 <InputAdornment position="end">
@@ -305,10 +308,10 @@ export function OpenRouterConnect({
                 onClick={handleTestKey}
                 disabled={testState === "testing"}
                 variant="contained"
+                disableElevation
                 size="small"
                 startIcon={testState === "testing" ? <CircularProgress size={14} /> : undefined}
                 sx={{
-                  borderRadius: 2,
                   fontWeight: 600,
                   px: 3,
                   backgroundColor: theme.colors.accent,
@@ -319,7 +322,7 @@ export function OpenRouterConnect({
               >
                 {testState === "testing"
                   ? l10n("AiImageEditor.OpenRouter.Testing", "Testing…")
-                  : l10n("AiImageEditor.OpenRouter.TestKey", "Test Key")}
+                  : l10n("AiImageEditor.OpenRouter.TestKey", "Test the Key")}
               </Button>
             )}
             {hasManualKey && !usingEnvKey && (
@@ -330,7 +333,11 @@ export function OpenRouterConnect({
                 disabled={playgroundMode}
                 variant="outlined"
                 size="small"
-                sx={{ opacity: playgroundMode ? 0.5 : 1 }}
+                sx={{
+                  opacity: playgroundMode ? 0.5 : 1,
+                  color: theme.colors.textPrimary,
+                  borderColor: theme.colors.border,
+                }}
               >
                 {l10n("AiImageEditor.OpenRouter.ForgetKey", "Forget Key")}
               </Button>
@@ -338,15 +345,22 @@ export function OpenRouterConnect({
           </Stack>
 
           {testState !== "idle" && testMessage && (
-            <Typography
-              variant="caption"
-              sx={{
-                color:
-                  testState === "success" ? (theme.colors.success ?? "success.main") : "error.main",
-              }}
-            >
-              {testState === "success" ? `✔ ${testMessage}` : `✘ ${testMessage}`}
-            </Typography>
+            <Stack direction="row" spacing={1} role="status">
+              {testState === "success" ? (
+                <CheckCircleIcon fontSize="small" sx={{ color: theme.colors.success }} />
+              ) : (
+                <ErrorOutlineIcon fontSize="small" sx={{ color: kErrorTextColor }} />
+              )}
+              <Typography
+                variant="body2"
+                sx={{
+                  color: testState === "success" ? theme.colors.textPrimary : kErrorTextColor,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {testMessage}
+              </Typography>
+            </Stack>
           )}
 
           {testState === "success" && keyHasNoLimit && (

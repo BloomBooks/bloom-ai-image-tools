@@ -15,6 +15,9 @@ import {
   type RunToolOnImageResult,
 } from "./runToolOnImage";
 import { OpenRouterApiError } from "../services/openRouterService";
+import { SubscriptionError } from "./subscriptionHost";
+import { getSubscriptionModel } from "./subscriptionModels";
+import { toolRunsInBrowser } from "./toolHelpers";
 
 /**
  * How a generation attempt ended, for analytics. Kept to a small set of values rather than the
@@ -28,6 +31,8 @@ export const classifyGenerationFailure = (error: unknown): string => {
   if (error instanceof OpenRouterApiError && error.reason === "insufficient-credits") {
     return "insufficient credits";
   }
+  // A small set of values, like the rest: "not signed in", "limit reached" and so on.
+  if (error instanceof SubscriptionError) return error.code.replaceAll("-", " ");
   return "error";
 };
 
@@ -42,14 +47,20 @@ const isRateLimitedError = (error: unknown): boolean =>
 /**
  * How a pool of generations behaves (see runBatchPool), whether the window or a run without it
  * started them. The caller adds its signal, and how it waits.
+ *
+ * A model that the person's own plan pays for makes one image at a time and is never asked
+ * again by itself: the allowance is small, and Google's terms do not allow more.
  */
-export const getGenerationPoolPolicy = () => ({
-  concurrency: BATCH_CONCURRENCY,
-  retryDelaysMs: resolveBatchRetryDelaysMs(),
-  maxRetries: BATCH_RATE_LIMIT_MAX_RETRIES,
-  isRateLimited: isRateLimitedError,
-  isAbortError,
-});
+export const getGenerationPoolPolicy = (modelId: string | null | undefined) => {
+  const usesPlan = Boolean(getSubscriptionModel(modelId));
+  return {
+    concurrency: usesPlan ? 1 : BATCH_CONCURRENCY,
+    retryDelaysMs: resolveBatchRetryDelaysMs(),
+    maxRetries: usesPlan ? 0 : BATCH_RATE_LIMIT_MAX_RETRIES,
+    isRateLimited: isRateLimitedError,
+    isAbortError,
+  };
+};
 
 /** What the generate event needs to know beyond the arguments of the run itself. */
 export type TrackedRunContext = Pick<
@@ -79,9 +90,9 @@ export const runToolOnImageReporting = async (
   // Not every "generation" costs anything: remove_background is done locally, and the free
   // Local Dummy model can be picked for any tool. Counting those alongside paid ones would
   // inflate the totals and drag average cost down. They are tagged rather than skipped -- the
-  // usage is still worth knowing, it just has to be filterable. The rule for a local-only tool
-  // is the one modelsCatalog uses, remove_background included; the model-level case is caught
-  // by spentCredits on success, which is the only thing that knows for certain.
+  // usage is still worth knowing, it just has to be filterable. runsLocally marks the tools that
+  // never call a model; the model-level case is caught by spentCredits on success, which is the
+  // only thing that knows for certain.
   const common = buildGenerateEventProperties({
     ...context,
     tool: args.tool,
@@ -91,7 +102,7 @@ export const runToolOnImageReporting = async (
     qualityByTool: args.qualityByTool,
     referenceCount: args.constrainedReferences.length,
     hasTargetImage: Boolean(args.targetImage),
-    runsLocally: args.tool.id === "remove_background" || !!args.tool.localOnly,
+    runsLocally: toolRunsInBrowser(args.tool),
   });
   try {
     const result = await runToolOnImage(args);

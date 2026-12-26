@@ -7,12 +7,15 @@ import { interpolateJsx, useL10n } from "../lib/localization";
 
 interface OpenRouterWelcomeDialogProps {
   isOpen: boolean;
+  /** The host can also make images with a plan that the person already has. */
+  offersPlans?: boolean;
   onConnect: () => void;
   onDismiss: () => void;
 }
 
 export function OpenRouterWelcomeDialog({
   isOpen,
+  offersPlans = false,
   onConnect,
   onDismiss,
 }: OpenRouterWelcomeDialogProps) {
@@ -39,6 +42,17 @@ export function OpenRouterWelcomeDialog({
               {l10n("AiImageEditor.Welcome.Title", "Connect to generate images")}
             </Typography>
 
+            {offersPlans && (
+              <Typography
+                variant="body1"
+                sx={{ color: theme.colors.textSecondary, lineHeight: 1.7 }}
+              >
+                {l10n(
+                  "AiImageEditor.Welcome.Plans",
+                  "You can make images with a ChatGPT or Google plan that you already have, or pay for each image through OpenRouter.",
+                )}
+              </Typography>
+            )}
             <Typography variant="body1" sx={{ color: theme.colors.textSecondary, lineHeight: 1.7 }}>
               {interpolateJsx(
                 l10n(

@@ -18,6 +18,7 @@
  */
 import React from "react";
 import { Box, Button, Stack, Typography } from "@mui/material";
+import type { ISubscriptionHost } from "../lib/subscriptionHost";
 import retroFuturism from "../assets/art-styles/retro-futurism.png";
 import watercolorDream from "../assets/art-styles/watercolor-dream.png";
 import paperCutCollage from "../assets/art-styles/paper-cut-collage.png";
@@ -252,7 +253,9 @@ const createStaleReopenState = (): PersistedImageToolsState => ({
   },
 });
 
-export const BloomHostHarness: React.FC = () => {
+export const BloomHostHarness: React.FC<{ subscriptionHost?: ISubscriptionHost | null }> = ({
+  subscriptionHost,
+}) => {
   const [commitPayload, setCommitPayload] = React.useState<IBloomCommitReplacement[]>([]);
   const [wasCancelled, setWasCancelled] = React.useState(false);
   const [readyCount, setReadyCount] = React.useState(0);
@@ -488,7 +491,7 @@ export const BloomHostHarness: React.FC = () => {
           </Box>
         )}
       </Box>
-      <BloomHostedImageEditor bridge={bridge} />
+      <BloomHostedImageEditor bridge={bridge} subscriptionHost={subscriptionHost} />
     </Box>
   );
 };

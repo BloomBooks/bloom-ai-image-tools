@@ -26,6 +26,7 @@ import { Box, Typography } from "@mui/material";
 import { ImageRecord } from "../types";
 import { createBloomHostPersistence } from "../services/persistence/bloomHostPersistence";
 import {
+  createBloomSubscriptionHost,
   IBloomCommitReplacement,
   IBloomHostBridge,
   IBloomHostInitPayload,
@@ -45,7 +46,8 @@ interface BloomHostedImageEditorProps {
   getLocalizations?: (strings: Record<string, string>) => Promise<Record<string, string>>;
   /** Likewise: which language Bloom's UI is in, for text that is never translated. */
   getUiLanguageId?: () => Promise<string>;
-  /** Makes images with the person's own plan; see ImageToolsWorkspaceProps. */
+  /** Makes images with the person's own plan, in place of the host's own way that its init
+   *  message may name; see ImageToolsWorkspaceProps. */
   subscriptionHost?: ISubscriptionHost | null;
 }
 
@@ -130,6 +132,11 @@ const BloomHostedImageEditorInner: React.FC<BloomHostedImageEditorProps> = ({
       historyImages: initPayload.history ?? [],
     });
   }, [bridge, initPayload]);
+
+  const plans = React.useMemo(
+    () => subscriptionHost ?? (initPayload && createBloomSubscriptionHost(initPayload)),
+    [initPayload, subscriptionHost],
+  );
 
   const hostBookImages = React.useMemo(
     () =>
@@ -302,7 +309,7 @@ const BloomHostedImageEditorInner: React.FC<BloomHostedImageEditorProps> = ({
         persistence={persistence}
         initialApiKey={initPayload.apiKey || ""}
         playgroundMode={initPayload.playgroundMode ?? false}
-        subscriptionHost={subscriptionHost}
+        subscriptionHost={plans}
         onCredentialsChange={(creds) => bridge.saveCredentials(creds)}
         onTrackEvent={(event, properties) => bridge.trackEvent(event, properties)}
         onModalOpenChange={(open) => bridge.setModalOpen(open)}

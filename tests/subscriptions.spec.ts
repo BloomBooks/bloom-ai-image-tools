@@ -38,7 +38,10 @@ test.beforeAll(async () => {
   server = await createServer({
     root: process.cwd(),
     cacheDir: path.join(computer, "vite-cache"),
-    server: { host: "127.0.0.1", port: 0, open: false, watch: null },
+    // Vite takes port 0 for its usual 5173, and goes on to the next one when that is taken. It sees
+    // that only at the address that it listens on itself, which must be the one that the browser
+    // tries first for "localhost".
+    server: { host: "localhost", port: 0, open: false, watch: null },
     logLevel: "warn",
   });
   await server.listen();

@@ -27,6 +27,8 @@
   hint with more contrast. The text on how to get an OpenRouter key now shows only while there is no
   key; before this change it stayed after connecting. The "Test Key" button now says "Test the Key",
   with the same localization ID, `AiImageEditor.OpenRouter.TestKey`.
+  An OpenRouter key that is pasted into the empty field is taken at once. Before this change it was
+  taken when the field lost the focus, which moved the button being clicked and lost the click.
 
 - Coloring Book fills the page with the drawing
 

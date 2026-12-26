@@ -458,6 +458,7 @@ test("while an image is being made, the connection stays, and then a finished se
   await openSettings(page);
   await expect(radio(page, "google")).toBeDisabled();
   await expect(radio(page, "openrouter")).toBeDisabled();
+  await expect(page.getByText("when the image that is being made is done")).toBeVisible();
   await page.getByTestId("plan-chatgpt-sign-in").click();
   await expectState(page, "chatgpt", "ready");
   await expect(radio(page, "chatgpt")).toBeDisabled();
@@ -549,6 +550,73 @@ test("without a host for plans, the settings hold only OpenRouter", async ({ pag
   await closeSettingsDialog(page);
   await expect(page.getByTestId("openrouter-connect-cta")).toBeVisible();
   await expect(page.getByTestId("plan-in-use")).toHaveCount(0);
+});
+
+// A typed key is taken when the field loses the focus, so while the mouse goes down on a button.
+// Nothing may move the button away before the mouse comes up. A pasted key is taken at once.
+for (const withPlans of [true, false]) {
+  test(`a button works at the first click after a key is pasted, ${withPlans ? "with" : "without"} plans`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(60_000);
+    await playOpenRouter(context);
+    // Without plans, it is the server of playwright.config.ts.
+    if (withPlans) await startWith(page, []);
+    else await resetImageToolsPersistence(page);
+    await openSettingsDialog(page);
+    const dialog = page.getByRole("dialog");
+    const howToConnect = dialog.getByText("paste in an API key below");
+    const heldClick = (name: string) =>
+      dialog.getByRole("button", { name, exact: true }).click({ delay: 100 });
+
+    // Without the real clipboard, which belongs to the person at the computer.
+    const paste = async (key: string) => {
+      const input = dialog.getByLabel("Connect with OpenRouter API key");
+      await input.focus();
+      await input.evaluate((element, text) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text", text);
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+        );
+      }, key);
+      await expect(dialog.getByLabel("Connected with OpenRouter API key")).toHaveValue(key);
+    };
+
+    await paste("sk-or-stand-in");
+    await heldClick("Test the Key");
+    await expect(dialog.getByRole("status")).toHaveText("Key verified, $3.00 available");
+    await expect(howToConnect).toHaveCount(0);
+
+    await heldClick("Forget Key");
+    await expect(howToConnect).toBeVisible();
+    await context.route("https://openrouter.ai/api/v1/key", (route) =>
+      route.fulfill({ status: 401, json: { error: { message: "User not found." } } }),
+    );
+    await paste("sk-or-wrong");
+    await heldClick("Test the Key");
+    await expect(dialog.getByRole("status")).toContainText("User not found.");
+
+    await heldClick("Forget Key");
+    await dialog.getByLabel("Connect with OpenRouter API key").fill("sk-or-typed");
+    await heldClick("Close");
+    await expect(dialog).toHaveCount(0);
+    await openSettingsDialog(page);
+    await expect(dialog.getByLabel("Connected with OpenRouter API key")).toHaveValue("sk-or-typed");
+  });
+}
+
+test('without plans, "Test the Key" works at the first click after a key is typed', async ({
+  page,
+  context,
+}) => {
+  await playOpenRouter(context);
+  await resetImageToolsPersistence(page);
+  await openSettingsDialog(page);
+  await page.getByLabel("Connect with OpenRouter API key").fill("sk-or-stand-in");
+  await page.getByRole("button", { name: "Test the Key" }).click({ delay: 100 });
+  await expect(page.getByRole("dialog").getByRole("status")).toContainText("Key verified");
 });
 
 test("a picture of a kind that a plan does not take is sent as a PNG", async ({ page }) => {

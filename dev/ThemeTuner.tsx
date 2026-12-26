@@ -133,7 +133,7 @@ const GROUPS: { title: string; keys: ThemeColorKey[] }[] = [
   },
   { title: "Borders", keys: ["border", "borderMuted", "panelBorder", "dropZoneBorder"] },
   { title: "Accent", keys: ["accent", "accentHover", "focus"] },
-  { title: "Status", keys: ["success", "successHover", "danger", "dangerHover"] },
+  { title: "Status", keys: ["success", "successHover", "danger", "dangerHover", "dangerText"] },
 ];
 
 // Keys whose values aren't single colors (box-shadow strings) — edited as text.

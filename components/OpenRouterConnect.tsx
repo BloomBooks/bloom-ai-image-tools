@@ -16,17 +16,13 @@ import { theme } from "../themes";
 import { fetchOpenRouterKeyStatus } from "../lib/openRouterKeyStatus";
 import { LOOK_AROUND_MODE_MESSAGE, LOOK_AROUND_MODE_MESSAGE_ID } from "../lib/lookAroundMode";
 import { useL10n } from "../lib/localization";
-import { kErrorTextColor } from "./materialUITheme";
+import { kPrimaryButtonStyles } from "./materialUITheme";
 import { NoSpendingLimitWarning } from "./NoSpendingLimitWarning";
 
 // NOTE: We previously also supported connecting to OpenRouter via OAuth login.
 // That option has been removed from the UI (the underlying OAuth code in
 // lib/openRouterOAuth.ts is retained in case we bring it back). This component
 // now only handles the API-key connection.
-
-type ConnectionMode = "disconnected" | "apiKey";
-
-type OptionText = { active: string; inactive: string };
 
 interface OpenRouterConnectProps {
   // Retained for compatibility with the settings dialog's prop shape (and to
@@ -58,7 +54,7 @@ export function OpenRouterConnect({
   isInConnectionCard = false,
 }: OpenRouterConnectProps) {
   const l10n = useL10n();
-  const keyLabelId = React.useId();
+  const keyInputId = React.useId();
   const [keyValue, setKeyValue] = useState(() => apiKeyPreview || "");
   const [testState, setTestState] = useState<"idle" | "testing" | "success" | "error">("idle");
   const [testMessage, setTestMessage] = useState("");
@@ -73,28 +69,31 @@ export function OpenRouterConnect({
   }, [apiKeyPreview]);
 
   const hasManualKey = Boolean(apiKeyPreview) && !usingEnvKey;
-  const hasEnvKey = usingEnvKey;
-  const hasApiKey = hasEnvKey || hasManualKey;
-
-  const connectionMode: ConnectionMode = hasApiKey ? "apiKey" : "disconnected";
+  const hasApiKey = usingEnvKey || hasManualKey;
+  // The key is taken when the field loses the focus, which happens while the mouse goes down on a
+  // button. What depends on there being a key follows the typing instead, so that nothing moves
+  // the button away before the mouse comes up, which would lose the click.
+  const hasKeyOrText = hasApiKey || Boolean(keyValue.trim());
 
   const handleDisconnect = () => {
     onDisconnect();
     setKeyValue("");
   };
 
-  const handlePaste = async () => {
+  const takePastedKey = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    setKeyValue(trimmed);
+    setTestState("idle");
+    setTestMessage("");
+    setKeyHasNoLimit(false);
+    onProvideKey(trimmed);
+  };
+
+  const handlePasteButton = async () => {
     if (playgroundMode) return;
     try {
-      const text = await navigator.clipboard.readText();
-      const trimmed = text.trim();
-      if (trimmed) {
-        setKeyValue(trimmed);
-        setTestState("idle");
-        setTestMessage("");
-        setKeyHasNoLimit(false);
-        onProvideKey(trimmed);
-      }
+      takePastedKey(await navigator.clipboard.readText());
     } catch {
       // Clipboard access was denied or unavailable — let user type manually
     }
@@ -156,73 +155,6 @@ export function OpenRouterConnect({
     }
   };
 
-  const visuallyHiddenStyles: React.CSSProperties = {
-    position: "absolute",
-    width: 1,
-    height: 1,
-    padding: 0,
-    margin: -1,
-    overflow: "hidden",
-    clip: "rect(0, 0, 0, 0)",
-    border: 0,
-  };
-
-  const renderOptionCard = (
-    value: ConnectionMode,
-    labels: OptionText,
-    content: React.ReactNode,
-    testId: string,
-    containerStyle: React.CSSProperties = {},
-  ) => (
-    <Box
-      key={value}
-      sx={{
-        borderRadius: 3,
-        p: isInConnectionCard ? 0 : 2.5,
-        display: "flex",
-        flexDirection: "column",
-        gap: 1,
-        backgroundColor: isInConnectionCard
-          ? "transparent"
-          : connectionMode === value
-            ? theme.colors.surfaceAlt
-            : theme.colors.surface,
-        ...containerStyle,
-      }}
-    >
-      <Stack direction="row" spacing={2} alignItems="flex-start" useFlexGap>
-        {!isInConnectionCard && (
-          <input
-            type="radio"
-            name="openrouter-connection-mode"
-            id={`openrouter-${value}`}
-            checked={connectionMode === value}
-            readOnly
-            data-testid={testId}
-            style={{ ...visuallyHiddenStyles, accentColor: theme.colors.accent }}
-          />
-        )}
-        <Box>
-          <Typography
-            id={keyLabelId}
-            variant={isInConnectionCard ? "body2" : "body1"}
-            {...(isInConnectionCard
-              ? {}
-              : { component: "label" as const, htmlFor: `openrouter-${value}` })}
-            sx={{
-              fontWeight: 600,
-              color: theme.colors.textPrimary,
-              display: "block",
-            }}
-          >
-            {connectionMode === value ? labels.active : labels.inactive}
-          </Typography>
-        </Box>
-      </Stack>
-      <Box sx={{ fontSize: "0.9rem", color: theme.colors.textPrimary }}>{content}</Box>
-    </Box>
-  );
-
   return (
     <Stack
       component="fieldset"
@@ -230,7 +162,7 @@ export function OpenRouterConnect({
       aria-label="OpenRouter connection"
       sx={{ border: "none", p: 0, m: 0, minInlineSize: 0 }}
     >
-      {!hasApiKey && (
+      {!hasKeyOrText && (
         <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
           {l10n(
             "AiImageEditor.OpenRouter.CreditsExplanation",
@@ -245,20 +177,26 @@ export function OpenRouterConnect({
         </Typography>
       )}
 
-      {renderOptionCard(
-        "apiKey",
-        {
-          active: l10n(
-            "AiImageEditor.OpenRouter.ConnectedWithKey",
-            "Connected with OpenRouter API key",
-          ),
-          inactive: l10n(
-            "AiImageEditor.OpenRouter.ConnectWithKey",
-            "Connect with OpenRouter API key",
-          ),
-        },
+      <Box
+        sx={{
+          borderRadius: 3,
+          p: isInConnectionCard ? 0 : 2.5,
+          backgroundColor: isInConnectionCard ? "transparent" : theme.colors.surface,
+        }}
+      >
+        <Typography
+          component="label"
+          htmlFor={keyInputId}
+          variant={isInConnectionCard ? "body2" : "body1"}
+          sx={{ display: "block", mb: 1, fontWeight: 600, color: theme.colors.textPrimary }}
+        >
+          {hasApiKey
+            ? l10n("AiImageEditor.OpenRouter.ConnectedWithKey", "Connected with OpenRouter API key")
+            : l10n("AiImageEditor.OpenRouter.ConnectWithKey", "Connect with OpenRouter API key")}
+        </Typography>
         <Stack spacing={1.5}>
           <TextField
+            id={keyInputId}
             type="text"
             data-testid="openrouter-api-key-input"
             value={keyValue}
@@ -267,6 +205,12 @@ export function OpenRouterConnect({
               setTestState("idle");
               setTestMessage("");
               setKeyHasNoLimit(false);
+            }}
+            onPaste={(e) => {
+              // A key pasted into the empty field is whole, so there is no need to wait for blur.
+              if (keyValue) return;
+              e.preventDefault();
+              takePastedKey(e.clipboardData.getData("text"));
             }}
             onBlur={handleKeyBlur}
             placeholder={l10n(
@@ -280,13 +224,12 @@ export function OpenRouterConnect({
               minWidth: 220,
               "& input::placeholder": { color: theme.colors.textMuted, opacity: 1 },
             }}
-            inputProps={{ "aria-labelledby": keyLabelId }}
             InputProps={{
               endAdornment: !usingEnvKey && !keyValue && !playgroundMode && (
                 <InputAdornment position="end">
                   <IconButton
                     size="small"
-                    onClick={handlePaste}
+                    onClick={handlePasteButton}
                     aria-label="Paste API key"
                     edge="end"
                     sx={{
@@ -301,7 +244,7 @@ export function OpenRouterConnect({
             }}
           />
           <Stack direction="row" spacing={1} justifyContent="flex-end">
-            {(hasManualKey || hasEnvKey || Boolean(keyValue.trim())) && (
+            {hasKeyOrText && (
               <Button
                 type="button"
                 data-testid="openrouter-test-key"
@@ -311,30 +254,25 @@ export function OpenRouterConnect({
                 disableElevation
                 size="small"
                 startIcon={testState === "testing" ? <CircularProgress size={14} /> : undefined}
-                sx={{
-                  fontWeight: 600,
-                  px: 3,
-                  backgroundColor: theme.colors.accent,
-                  color: theme.colors.textOnAccent,
-                  opacity: testState === "testing" ? 0.6 : 1,
-                  "&:hover": { backgroundColor: theme.colors.accent, opacity: 0.9 },
-                }}
+                sx={kPrimaryButtonStyles}
               >
                 {testState === "testing"
                   ? l10n("AiImageEditor.OpenRouter.Testing", "Testing…")
                   : l10n("AiImageEditor.OpenRouter.TestKey", "Test the Key")}
               </Button>
             )}
-            {hasManualKey && !usingEnvKey && (
+            {hasKeyOrText && !usingEnvKey && (
               <Button
                 type="button"
                 data-testid="openrouter-clear-key"
+                // Keeps the focus in the field. Losing it would first take a typed key, which also
+                // makes OpenRouter the connection in use.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={handleDisconnect}
                 disabled={playgroundMode}
                 variant="outlined"
                 size="small"
                 sx={{
-                  opacity: playgroundMode ? 0.5 : 1,
                   color: theme.colors.textPrimary,
                   borderColor: theme.colors.border,
                 }}
@@ -349,12 +287,13 @@ export function OpenRouterConnect({
               {testState === "success" ? (
                 <CheckCircleIcon fontSize="small" sx={{ color: theme.colors.success }} />
               ) : (
-                <ErrorOutlineIcon fontSize="small" sx={{ color: kErrorTextColor }} />
+                <ErrorOutlineIcon fontSize="small" sx={{ color: theme.colors.dangerText }} />
               )}
               <Typography
                 variant="body2"
                 sx={{
-                  color: testState === "success" ? theme.colors.textPrimary : kErrorTextColor,
+                  color:
+                    testState === "success" ? theme.colors.textPrimary : theme.colors.dangerText,
                   overflowWrap: "anywhere",
                 }}
               >
@@ -366,9 +305,8 @@ export function OpenRouterConnect({
           {testState === "success" && keyHasNoLimit && (
             <NoSpendingLimitWarning onOpenExternalUrl={onOpenExternalUrl} />
           )}
-        </Stack>,
-        "openrouter-option-api-key",
-      )}
+        </Stack>
+      </Box>
     </Stack>
   );
 }

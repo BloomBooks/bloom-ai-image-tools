@@ -27,6 +27,14 @@
   hint with more contrast. The text on how to get an OpenRouter key now shows only while there is no
   key; before this change it stayed after connecting. The "Test Key" button now says "Test the Key",
   with the same localization ID, `AiImageEditor.OpenRouter.TestKey`.
+  An OpenRouter key that is pasted into the empty field is taken at once. Before this change it was
+  taken when the field lost the focus, which moved the button being clicked and lost the click.
+
+- Disabled buttons and menus can be seen
+
+  Before this change, a disabled control took its color from the light theme and was nearly black on
+  the dark background, such as "Choose folder" in a browser that has no folder access. It is now
+  grey.
 
 - Coloring Book fills the page with the drawing
 

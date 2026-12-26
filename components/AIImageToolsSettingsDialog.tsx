@@ -9,7 +9,6 @@ import {
   Typography,
   Stack,
   Box,
-  Paper,
   Button,
   Alert,
 } from "@mui/material";
@@ -66,13 +65,6 @@ const folderPathFromName = (name: string | null) => {
   return `${name}/${IMAGE_TOOLS_FS_IMAGES_DIR}`;
 };
 
-// No frame: the cards of the connections are the only boxes in the dialog.
-const sectionStyles = {
-  border: "none",
-  backgroundColor: "transparent",
-  boxShadow: "none",
-};
-
 const primaryContainedButtonStyles = {
   borderRadius: 999,
   fontWeight: 600,
@@ -123,7 +115,7 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
         open={isOpen}
         onClose={onClose}
         fullWidth
-        maxWidth="md"
+        maxWidth={false}
         aria-labelledby="ai-settings-title"
         PaperProps={{
           sx: {
@@ -176,13 +168,8 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
             backgroundColor: dialogBackground,
           }}
         >
-          <Stack spacing={3}>
-            <Paper
-              elevation={0}
-              square
-              sx={sectionStyles}
-              aria-labelledby="openrouter-section-title"
-            >
+          <Stack spacing={3} divider={<Divider />}>
+            <Box component="section" aria-labelledby="openrouter-section-title">
               <Stack spacing={2}>
                 <Stack direction="row" spacing={2} alignItems="center">
                   {!connections && (
@@ -211,16 +198,10 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
                   openRouterConnect
                 )}
               </Stack>
-            </Paper>
+            </Box>
 
-            {history && <Divider />}
             {history && (
-              <Paper
-                elevation={0}
-                square
-                sx={sectionStyles}
-                aria-labelledby="history-section-title"
-              >
+              <Box component="section" aria-labelledby="history-section-title">
                 <Stack spacing={2}>
                   <Stack direction="row" spacing={2} alignItems="flex-start">
                     <Icon path={Icons.History} width={20} height={20} />
@@ -309,7 +290,7 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
                     </Alert>
                   )}
                 </Stack>
-              </Paper>
+              </Box>
             )}
           </Stack>
         </DialogContent>

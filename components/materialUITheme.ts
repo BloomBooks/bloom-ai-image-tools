@@ -38,8 +38,13 @@ export const kBloomBuff = "#d2d2d2";
 export const kWarningColor = "#d65649";
 /** Amber: worth knowing before going on, but nothing is wrong. */
 export const kCautionColor = "#fbbf24";
-/** Red for small text on the dark surfaces, where theme.colors.danger has too little contrast. */
-export const kErrorTextColor = "#f87171";
+/** For the main button of a card or a form; the shape comes from the theme. */
+export const kPrimaryButtonStyles = {
+  px: 3,
+  backgroundColor: appTheme.colors.accent,
+  color: appTheme.colors.textOnAccent,
+  "&:hover": { backgroundColor: appTheme.colors.accent, opacity: 0.9 },
+};
 const highContrastScrollbarStyleOverrides = getHighContrastScrollbarStyles("*");
 // css we want to apply to each MuiSelect to get the look we like.
 export const kSelectCss = `
@@ -184,6 +189,11 @@ export function createDarkTheme(brand?: string | null): Theme {
         disabled: kGreyOnDarkColor,
       },
       divider: defaultThemeColors.borderMuted,
+      // Black in lightTheme. createTheme does not work these out again for the dark mode.
+      action: {
+        disabled: derived?.textMuted ?? defaultThemeColors.textMuted,
+        disabledBackground: "rgba(255, 255, 255, 0.12)",
+      },
     },
     shape: {
       borderRadius: 5,
@@ -213,6 +223,10 @@ export function createDarkTheme(brand?: string | null): Theme {
           },
         },
       },
+      MuiAlert: {
+        // It is a Paper, but lies flat in the text around it.
+        styleOverrides: { root: { boxShadow: "none" } },
+      },
       MuiButton: {
         styleOverrides: {
           root: {
@@ -232,6 +246,10 @@ export function createDarkTheme(brand?: string | null): Theme {
           root: {
             backgroundColor: appTheme.colors.surfaceAlt,
             borderRadius: 12,
+            // Otherwise it gets the color of disabled text, which is brighter than the usual border.
+            "&.Mui-disabled .MuiOutlinedInput-notchedOutline": {
+              borderColor: appTheme.colors.borderMuted,
+            },
           },
           notchedOutline: {
             borderColor: appTheme.colors.border,

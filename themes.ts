@@ -29,6 +29,8 @@ export const defaultThemeColors = {
   successHover: "#15803d",
   danger: "#ef4444",
   dangerHover: "#dc2626",
+  // For small text: danger has too little contrast on surfaceRaised.
+  dangerText: "#f87171",
   dangerSubtle: "rgba(239, 68, 68, 0.16)",
   // Batch-run progress UI (bar fill, i-of-N label, Cancel button) — a warm
   // red distinct from both accent and danger so an in-flight batch reads as

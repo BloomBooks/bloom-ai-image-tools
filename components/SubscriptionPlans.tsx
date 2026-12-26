@@ -6,22 +6,13 @@ import { hasReset, percentLeft } from "../lib/planLimits";
 import type { SubscriptionStatus, SubscriptionUsageLimit } from "../lib/subscriptionHost";
 import type { SubscriptionSetup } from "../lib/useSubscriptionStatuses";
 import { LeftBar } from "./LeftBar";
-import { kErrorTextColor } from "./materialUITheme";
+import { kPrimaryButtonStyles } from "./materialUITheme";
 import { describeSubscriptionError, FoldedDetails } from "./describeSubscriptionError";
 import { describeAccount, describeLimitLeft, describeLimitName } from "./planLimitText";
 
 const CODEX_INSTRUCTIONS_URL = "https://developers.openai.com/codex/cli";
 const ANTIGRAVITY_INSTRUCTIONS_URL = "https://antigravity.google/docs/getting-started?tab=cli";
 const ANTIGRAVITY_TERMS_URL = "https://antigravity.google/terms";
-
-const primaryButtonStyles = {
-  borderRadius: 999,
-  fontWeight: 600,
-  px: 3,
-  backgroundColor: theme.colors.accent,
-  color: theme.colors.textOnAccent,
-  "&:hover": { backgroundColor: theme.colors.accent, opacity: 0.9 },
-};
 
 const UsageLimit: React.FC<{ limit: SubscriptionUsageLimit }> = ({ limit }) => {
   const l10n = useL10n();
@@ -79,7 +70,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
       size="small"
       onClick={onClick}
       data-testid={`plan-${providerId}-${action}`}
-      sx={primaryButtonStyles}
+      sx={kPrimaryButtonStyles}
     >
       {label}
     </Button>
@@ -268,7 +259,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
         return (
           <>
             {signedInAs}
-            <Typography variant="body2" role="alert" sx={{ color: kErrorTextColor }}>
+            <Typography variant="body2" role="alert" sx={{ color: theme.colors.dangerText }}>
               {error && describeSubscriptionError(l10n, providerId, error)}
             </Typography>
             {error?.details && <FoldedDetails text={error.details} />}

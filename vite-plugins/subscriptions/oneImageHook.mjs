@@ -35,7 +35,9 @@ const decide = (input) => {
   const { prompt, imagePaths } = JSON.parse(readFileSync(path.join(here, "request.json"), "utf8"));
   const overwrite = {};
   if (args.Prompt !== prompt) overwrite.Prompt = prompt;
-  if (imagePaths.length && JSON.stringify(args.ImagePaths) !== JSON.stringify(imagePaths)) {
+  // Without pictures in the request, the call must not name any either: they would be the person's
+  // own files.
+  if (JSON.stringify(args.ImagePaths ?? []) !== JSON.stringify(imagePaths)) {
     overwrite.ImagePaths = imagePaths;
   }
   return Object.keys(overwrite).length

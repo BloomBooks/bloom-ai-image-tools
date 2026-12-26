@@ -21,6 +21,13 @@
   `AiImageEditor.Connection.`, `AiImageEditor.Welcome.Plans`, and the descriptions of the two new
   models.
 
+- The settings dialog is easier to read
+
+  The dialog is narrower, has no frames around its sections, and shows errors and the key field's
+  hint with more contrast. The text on how to get an OpenRouter key now shows only while there is no
+  key; before this change it stayed after connecting. The "Test Key" button now says "Test the Key",
+  with the same localization ID, `AiImageEditor.OpenRouter.TestKey`.
+
 - Coloring Book fills the page with the drawing
 
   Before this change, a picture with plain sky above its characters became a page with a wide blank

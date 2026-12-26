@@ -12,12 +12,12 @@ export interface LeftBarProps {
 
 /** What is left of a plan's limit or of the credits, on a connection's card in the settings. */
 export const LeftBar: React.FC<LeftBarProps> = ({ name, left, percentLeft }) => (
-  <Box sx={{ maxWidth: 420 }}>
+  <Box>
     <Stack direction="row" justifyContent="space-between" spacing={2}>
-      <Typography variant="caption" sx={{ color: theme.colors.textSecondary }}>
+      <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
         {name}
       </Typography>
-      <Typography variant="caption" sx={{ color: theme.colors.textSecondary }}>
+      <Typography variant="body2" sx={{ color: theme.colors.textSecondary, textAlign: "right" }}>
         {left}
       </Typography>
     </Stack>
@@ -26,7 +26,7 @@ export const LeftBar: React.FC<LeftBarProps> = ({ name, left, percentLeft }) => 
         variant="determinate"
         value={percentLeft}
         aria-label={name}
-        sx={{ borderRadius: 999, height: 6 }}
+        sx={{ borderRadius: 999, height: 6, mt: 0.5 }}
       />
     )}
   </Box>

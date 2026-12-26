@@ -10,7 +10,7 @@ import { toolRunsInBrowser } from "./toolHelpers";
 export type ConnectionId = SubscriptionProviderId | "openrouter";
 
 /** In the order that the settings list them. */
-export const CONNECTION_IDS: readonly ConnectionId[] = ["chatgpt", "google", "openrouter"];
+export const CONNECTION_IDS: readonly ConnectionId[] = ["openrouter", "chatgpt", "google"];
 
 /**
  * In the browser's own storage, and not in the saved editor state: inside Bloom that state is a

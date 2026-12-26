@@ -1,6 +1,7 @@
 import React from "react";
 import { Box, Chip, FormControlLabel, Radio, RadioGroup, Stack, Typography } from "@mui/material";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import openRouterIcon from "../assets/openrouter.svg";
 import {
@@ -20,11 +21,7 @@ import { PlanDetails } from "./SubscriptionPlans";
 const NoteLine: React.FC<{ icon: React.ReactElement; text: string }> = ({ icon, text }) => (
   <Stack direction="row" spacing={1}>
     {icon}
-    <Typography
-      variant="body2"
-      fontWeight={600}
-      sx={{ color: theme.colors.textPrimary, maxWidth: "68ch" }}
-    >
+    <Typography variant="body2" fontWeight={600} sx={{ color: theme.colors.textPrimary }}>
       {text}
     </Typography>
   </Stack>
@@ -107,6 +104,14 @@ export const ConnectionChoice: React.FC<
           "Choose what the tools make images with. You can set up more than one. Only the one that you choose here is used, and you can change it whenever you like.",
         )}
       </Typography>
+      {isBusy && (
+        <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
+          {l10n(
+            "AiImageEditor.Connection.Busy",
+            "You can change this when the image that is being made is done.",
+          )}
+        </Typography>
+      )}
       <RadioGroup
         aria-labelledby={introductionId}
         name="ai-image-connection"
@@ -132,13 +137,19 @@ export const ConnectionChoice: React.FC<
                 backgroundColor: isChosen ? theme.colors.surfaceRaised : theme.colors.surface,
               }}
             >
-              <Stack direction="row" spacing={1.5} alignItems="center">
+              {/* useFlexGap, because the other kind of spacing resets the label's own margin. */}
+              <Stack direction="row" spacing={1.5} alignItems="center" useFlexGap>
                 <FormControlLabel
                   value={id}
                   // The chosen one stays enabled when it stops being ready, so that the keyboard
                   // still finds the group.
                   disabled={isBusy || (!isReady && !isChosen)}
-                  control={<Radio size="small" />}
+                  control={
+                    <Radio
+                      size="small"
+                      sx={{ "&.Mui-disabled": { color: theme.colors.textMuted, opacity: 0.7 } }}
+                    />
+                  }
                   label={
                     <Stack direction="row" spacing={1} alignItems="center">
                       {id === "openrouter" && (
@@ -173,14 +184,24 @@ export const ConnectionChoice: React.FC<
                 )}
               </Stack>
               {/* In line with the label, past the radio button. */}
-              <Box sx={{ pl: 3.5, pt: 1 }}>
+              <Box sx={{ pl: 3, pt: 1 }}>
                 <Stack spacing={0.75} sx={{ mb: 1.5 }}>
                   <NoteLine
                     icon={<CheckCircleIcon fontSize="small" sx={{ color: theme.colors.success }} />}
                     text={notes[id].good}
                   />
                   <NoteLine
-                    icon={<WarningAmberIcon fontSize="small" sx={{ color: kCautionColor }} />}
+                    icon={
+                      // Paying for images is how OpenRouter works, not a shortcoming of it.
+                      id === "openrouter" ? (
+                        <InfoOutlinedIcon
+                          fontSize="small"
+                          sx={{ color: theme.colors.textSecondary }}
+                        />
+                      ) : (
+                        <WarningAmberIcon fontSize="small" sx={{ color: kCautionColor }} />
+                      )
+                    }
                     text={notes[id].catch}
                   />
                 </Stack>
@@ -191,7 +212,7 @@ export const ConnectionChoice: React.FC<
                     onOpenExternalUrl={onOpenExternalUrl}
                   />
                 ) : (
-                  <Stack spacing={1.5}>
+                  <Stack spacing={2}>
                     {openRouterCredits.map((limit) => (
                       <LeftBar key={limit.name} {...limit} />
                     ))}
@@ -203,14 +224,6 @@ export const ConnectionChoice: React.FC<
           );
         })}
       </RadioGroup>
-      {isBusy && (
-        <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
-          {l10n(
-            "AiImageEditor.Connection.Busy",
-            "You can change this when the image that is being made is done.",
-          )}
-        </Typography>
-      )}
     </Stack>
   );
 };

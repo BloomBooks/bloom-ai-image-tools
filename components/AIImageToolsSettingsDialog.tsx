@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Dialog,
+  Divider,
   DialogTitle,
   DialogContent,
   DialogActions,
@@ -65,17 +66,11 @@ const folderPathFromName = (name: string | null) => {
   return `${name}/${IMAGE_TOOLS_FS_IMAGES_DIR}`;
 };
 
-const sectionCardStyles = {
-  p: 3,
-  borderRadius: 3,
+// No frame: the cards of the connections are the only boxes in the dialog.
+const sectionStyles = {
+  border: "none",
   backgroundColor: "transparent",
   boxShadow: "none",
-};
-
-const nestedCardStyles = {
-  p: 2,
-  borderRadius: 2,
-  backgroundColor: "transparent",
 };
 
 const primaryContainedButtonStyles = {
@@ -136,6 +131,8 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
             backgroundImage: "none",
             borderRadius: 3,
             color: appTheme.colors.textPrimary,
+            // Narrow enough that the text fills the cards at a readable line length.
+            maxWidth: 680,
           },
         }}
       >
@@ -174,6 +171,7 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
         </DialogTitle>
 
         <DialogContent
+          dividers
           sx={{
             backgroundColor: dialogBackground,
           }}
@@ -182,7 +180,7 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
             <Paper
               elevation={0}
               square
-              sx={sectionCardStyles}
+              sx={sectionStyles}
               aria-labelledby="openrouter-section-title"
             >
               <Stack spacing={2}>
@@ -210,18 +208,17 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
                     openRouter={openRouterConnect}
                   />
                 ) : (
-                  <Box sx={nestedCardStyles}>
-                    <Stack spacing={2}>{openRouterConnect}</Stack>
-                  </Box>
+                  openRouterConnect
                 )}
               </Stack>
             </Paper>
 
+            {history && <Divider />}
             {history && (
               <Paper
                 elevation={0}
                 square
-                sx={sectionCardStyles}
+                sx={sectionStyles}
                 aria-labelledby="history-section-title"
               >
                 <Stack spacing={2}>
@@ -257,7 +254,7 @@ export const AIImageToolsSettingsDialog: React.FC<AIImageToolsSettingsDialogProp
                   )}
 
                   {history.isFolderPersistenceActive ? (
-                    <Box sx={nestedCardStyles}>
+                    <Box>
                       <Typography variant="body2" color="text.secondary">
                         {interpolateJsx("Images are written to {0}.", [
                           <Box

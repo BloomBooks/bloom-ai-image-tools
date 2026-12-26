@@ -78,7 +78,7 @@ export const STATIC_IMAGE_EDITOR_STRINGS: Record<string, string> = {
   "AiImageEditor.OpenRouter.NoSpendingLimit":
     "This key has no spending limit. Make sure that {0} does not have 'Auto Top-Up' on",
   "AiImageEditor.OpenRouter.PasteKeyPlaceholder": "Paste OpenRouter key",
-  "AiImageEditor.OpenRouter.TestKey": "Test Key",
+  "AiImageEditor.OpenRouter.TestKey": "Test the Key",
   "AiImageEditor.OpenRouter.Testing": "Testing…",
   "AiImageEditor.Panel.CharacterGridOrScene": "Character grid or scene to change",
   "AiImageEditor.Panel.ImageToEdit": "Image to Edit",

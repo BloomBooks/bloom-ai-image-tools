@@ -368,7 +368,7 @@ export const SCENES: Scene[] = [
       // The check ends with "Key verified, $x available" or an error line; either is worth a
       // picture, so wait for the button to stop saying Testing rather than for one outcome.
       await testKey.click();
-      await expect(testKey).toHaveText("Test Key", { timeout: 20_000 });
+      await expect(testKey).toHaveText("Test the Key", { timeout: 20_000 });
       await capture("key-checked");
     },
     notes:

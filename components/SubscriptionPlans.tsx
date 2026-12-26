@@ -6,6 +6,7 @@ import { hasReset, percentLeft } from "../lib/planLimits";
 import type { SubscriptionStatus, SubscriptionUsageLimit } from "../lib/subscriptionHost";
 import type { SubscriptionSetup } from "../lib/useSubscriptionStatuses";
 import { LeftBar } from "./LeftBar";
+import { kErrorTextColor } from "./materialUITheme";
 import { describeSubscriptionError, FoldedDetails } from "./describeSubscriptionError";
 import { describeAccount, describeLimitLeft, describeLimitName } from "./planLimitText";
 
@@ -109,7 +110,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
     </Link>
   );
   const paragraph = (text: string) => (
-    <Typography variant="body2" sx={{ color: theme.colors.textSecondary, maxWidth: "68ch" }}>
+    <Typography variant="body2" sx={{ color: theme.colors.textSecondary }}>
       {text}
     </Typography>
   );
@@ -195,7 +196,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
         return (
           <>
             {paragraph(describeDownload())}
-            <LinearProgress sx={{ borderRadius: 999, maxWidth: 420 }} />
+            <LinearProgress sx={{ borderRadius: 999 }} />
             {Boolean(status.log?.length) && <FoldedDetails text={status.log!.join("\n")} />}
             <Actions>{cancelButton}</Actions>
           </>
@@ -267,7 +268,7 @@ export const PlanDetails: React.FC<PlanDetailsProps> = ({ status, setup, onOpenE
         return (
           <>
             {signedInAs}
-            <Typography variant="body2" role="alert" sx={{ color: theme.colors.danger }}>
+            <Typography variant="body2" role="alert" sx={{ color: kErrorTextColor }}>
               {error && describeSubscriptionError(l10n, providerId, error)}
             </Typography>
             {error?.details && <FoldedDetails text={error.details} />}

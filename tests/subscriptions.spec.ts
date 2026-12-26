@@ -275,8 +275,11 @@ test("one connection is chosen for every tool, and no other is spent from", asyn
   await expectState(page, "chatgpt", "ready");
 
   // Connecting to OpenRouter is the person's own doing too.
+  const howToConnect = connectionCard(page, "openrouter").getByText("paste in an API key below");
+  await expect(howToConnect).toBeVisible();
   await provideOpenRouterKey(page);
   await expect(radio(page, "openrouter")).toBeChecked();
+  await expect(howToConnect).toHaveCount(0);
   await expect(page.getByRole("radio", { checked: true })).toHaveCount(1);
   await connectionCard(page, "openrouter").scrollIntoViewIfNeeded();
   await shot(page, "12-openrouter-chosen");

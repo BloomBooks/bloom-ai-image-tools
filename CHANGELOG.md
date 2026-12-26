@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Bloom can offer the ChatGPT and Google plans
+
+  When Bloom's init message names a `subscriptionsUrl`, the editor sends the calls of
+  `lib/httpSubscriptionHost.ts` there, with the session token in the `X-Bloom-Session` header. With a
+  Bloom that does not name one, the editor offers only OpenRouter, as before.
+
 - Images can be made with a ChatGPT or Google plan that the person already has
 
   A host that gives `ImageToolsWorkspace` a `subscriptionHost` (`ISubscriptionHost`) lets the
@@ -13,7 +19,7 @@
   there is a key, and otherwise a plan that is ready. A plan's card names the account that is
   signed in, and the header shows what is left of the plan's limits, where the provider reports
   them. Each card also says what is good about its connection and what the catch is. The choice is
-  kept in the browser's storage, not in the book. So far only the dev server (`vp dev`) is such a
+  kept in the browser's storage, not in the book. The dev server (`vp dev`) is such a
   host; it runs the programs on the developer's computer, and `BLOOM_AI_PLANS=off` turns that off.
   Google's plan offers Improve Quality and Coloring Book with a warning that it is not good at them.
   An edit on a plan keeps its picture's shape. Without a `subscriptionHost`,

@@ -34,6 +34,8 @@
  *   this file should learn the transport.
  */
 import { HistoryImageSidecar, ImageCredits } from "../../types";
+import { createHttpSubscriptionHost } from "../../lib/httpSubscriptionHost";
+import type { ISubscriptionHost } from "../../lib/subscriptionHost";
 
 export interface IBloomHostBookImage {
   id: string;
@@ -137,6 +139,11 @@ export interface IBloomHostInitPayload {
    *  the host at runtime and never hard-coded outside the dev harness. */
   httpBase: string;
   sessionToken: string;
+  /** Where the host answers the calls of lib/httpSubscriptionHost.ts, such as
+   *  `http://localhost:8089/bloom/api/aiImageEditor/plans`, when it can make images with the
+   *  person's own ChatGPT or Google plan. Absent or null means that it cannot, and then the
+   *  editor offers no plans. */
+  subscriptionsUrl?: string | null;
   /** Which language the host's UI is in ("en", "fr", "es-419"). The editor uses it for text
    *  it never translates (the art style descriptions), which it hides rather than showing in
    *  English inside a translated host. Absent means English. */
@@ -478,6 +485,20 @@ export const createHttpHostFiles = (
     },
   };
 };
+
+/** Carries `sessionToken` to the host's `subscriptionsUrl`, on every request. */
+export const BLOOM_SESSION_HEADER = "X-Bloom-Session";
+
+/** The host's plans, or null when its init message names no place for them. */
+export const createBloomSubscriptionHost = ({
+  subscriptionsUrl,
+  sessionToken,
+}: Pick<IBloomHostInitPayload, "subscriptionsUrl" | "sessionToken">): ISubscriptionHost | null =>
+  subscriptionsUrl
+    ? createHttpSubscriptionHost(subscriptionsUrl, {
+        headers: { [BLOOM_SESSION_HEADER]: sessionToken },
+      })
+    : null;
 
 /**
  * The real, shipping bridge. The editor is an <iframe> inside Bloom's WebView2 and

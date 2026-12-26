@@ -5,7 +5,8 @@
  * A web page cannot start programs, so whatever hosts the editor does that part, by giving
  * ImageToolsWorkspace an ISubscriptionHost. With none, the editor offers no plans at all.
  * The dev server's implementation is in vite-plugins/subscriptions; the page reaches it
- * through lib/httpSubscriptionHost.ts, whose HTTP calls another host can answer too.
+ * through lib/httpSubscriptionHost.ts. Bloom answers the same HTTP calls, and says where in its
+ * init message (`subscriptionsUrl` in services/host/BloomHostBridge.ts).
  */
 
 export type SubscriptionProviderId = "chatgpt" | "google";

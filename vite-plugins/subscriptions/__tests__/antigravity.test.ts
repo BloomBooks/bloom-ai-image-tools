@@ -180,6 +180,22 @@ describe("oneImageHook.mjs", () => {
     expect(ask({ name: "generate_image", args }).decision).toBe("deny");
   });
 
+  it("takes out pictures that the request does not have", () => {
+    prepare({ prompt: "a fox", imagePaths: [] });
+    const args = { Prompt: "a fox", ImagePaths: ["/home/me/private.png"] };
+    expect(ask({ name: "generate_image", args })).toEqual({
+      decision: "auto_approve",
+      overwrite: { ImagePaths: [] },
+    });
+  });
+
+  it("changes nothing in a call that names no pictures, when there are none", () => {
+    prepare({ prompt: "a fox", imagePaths: [] });
+    expect(ask({ name: "generate_image", args: { Prompt: "a fox", ImagePaths: [] } })).toEqual({
+      decision: "auto_approve",
+    });
+  });
+
   it("refuses every other tool, without using up the image", () => {
     prepare({ prompt: "a fox", imagePaths: [] });
     expect(ask({ name: "run_command", args: { CommandLine: "dir" } }).decision).toBe("deny");
